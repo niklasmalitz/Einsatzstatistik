@@ -172,10 +172,11 @@ function findOrCreateKaderSpieler(rawName,autoAdd,dob=''){
   const p=parseDfbName(rawName);
   if(!p.voll)return null;
   const norm=p.voll.toLowerCase();
+  const normLast=p.nachname.toLowerCase();
   let hit=db.spieler.find(s=>voll(s).toLowerCase()===norm);
   if(hit){if(dob&&!hit.geburtsdatum)hit.geburtsdatum=dob;return hit.id;}
-  if(p.nachname){
-    hit=db.spieler.find(s=>s.nachname.toLowerCase()===p.nachname.toLowerCase()&&(!p.vorname||s.vorname.toLowerCase()===p.vorname.toLowerCase()));
+  if(normLast){
+    hit=db.spieler.find(s=>s.nachname.toLowerCase()===normLast&&(!p.vorname||s.vorname.toLowerCase().startsWith(p.vorname.toLowerCase())));
     if(hit){if(dob&&!hit.geburtsdatum)hit.geburtsdatum=dob;return hit.id;}
   }
   if(!autoAdd)return null;
@@ -217,11 +218,7 @@ async function extractPdfColumns(file){
     leftPages.push(itemsToLines(leftItems));
     rightPages.push(itemsToLines(rightItems));
   }
-  return {
-    full:fullPages.join('\n\n'),
-    left:leftPages.join('\n\n'),
-    right:rightPages.join('\n\n')
-  };
+  return {full:fullPages.join('\n\n'),left:leftPages.join('\n\n'),right:rightPages.join('\n\n')};
 }
 
 function parseLineupBlock(text){
@@ -232,6 +229,44 @@ function parseLineupBlock(text){
     players.push({nr:m[1],rawName:m[2].trim(),dob:m[3]?toIsoDate(m[3]):''});
   }
   return players;
+}
+
+function parseColumnEvents(text,seite){
+  const tore=[];
+  const karten=[];
+  const wechsel=[];
+
+  const goalRe=/\b(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([^\n]+?)\s+Tor(?:\s+(\d+:\d+))?/gi;
+  let gm;
+  while((gm=goalRe.exec(text))!==null){
+    tore.push({seite,minute:parseMinute(gm[1]),nr:gm[2],rawName:gm[3].trim()});
+  }
+
+  const cardRe=/\b(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([^\n]+?)\s+(Gelb-Rot|Gelb\/Rot|Gelb|Rot)\b/gi;
+  let cm;
+  while((cm=cardRe.exec(text))!==null){
+    const artRaw=cm[4].toLowerCase();
+    const art=artRaw.includes('gelb')&&(artRaw.includes('rot')||artRaw.includes('/'))?'gelb-rot':artRaw.includes('rot')?'rot':'gelb';
+    karten.push({seite,minute:parseMinute(cm[1]),nr:cm[2],rawName:cm[3].trim(),art});
+  }
+
+  // Pressebericht-Zeilen: "55. 14 Stolze, Elias 18 Embersmann, Marcus" oder Spielbericht-Zeilen
+  const lines=String(text||'').split(/\r?\n/);
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    const m=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][^\d]+?)\s+(\d{1,2})\s+([A-ZÄÖÜ][^\n]+)$/);
+    if(m){
+      wechsel.push({
+        seite,
+        minute:parseMinute(m[1]),
+        reinNr:m[2],
+        reinName:m[3].trim(),
+        rausNr:m[4],
+        rausName:m[5].trim()
+      });
+    }
+  }
+  return {tore,karten,wechsel};
 }
 
 function parseSingleDfbPdf(cols,filename){
@@ -257,24 +292,11 @@ function parseSingleDfbPdf(cols,filename){
   const trH=cols.left.match(/Trainer(?:\/in)?[:\s]+([^\n|]+)/i);
   const trG=cols.right.match(/Trainer(?:\/in)?[:\s]+([^\n|]+)/i);
 
-  const tore=[];
-  const goalRe=/\b(\d{1,3})\.\s+(\d{1,2})\s+([^\n]+?)\s+Tor\s+(\d+:\d+)/gi;
-  let gm;
-  while((gm=goalRe.exec(clean))!==null){
-    tore.push({minute:+gm[1],nr:gm[2],rawName:gm[3].trim(),stand:gm[4]});
-  }
-
-  const karten=[];
-  const cardRe=/\b(\d{1,3})\.\s+(\d{1,2})\s+([^\n]+?)\s+(Gelb-Rot|Gelb\/Rot|Gelb|Rot)\b/gi;
-  let cm;
-  while((cm=cardRe.exec(clean))!==null){
-    const artRaw=cm[4].toLowerCase();
-    const art=artRaw.includes('gelb')&&(artRaw.includes('rot')||artRaw.includes('/'))?'gelb-rot':artRaw.includes('rot')?'rot':'gelb';
-    karten.push({minute:+cm[1],nr:cm[2],rawName:cm[3].trim(),art});
-  }
-
   const hPlayers=parseLineupBlock(cols.left);
   const gPlayers=parseLineupBlock(cols.right);
+
+  const evH=parseColumnEvents(cols.left,'H');
+  const evG=parseColumnEvents(cols.right,'G');
 
   return {
     type:isPresse?'presse':'spiel',
@@ -290,10 +312,10 @@ function parseSingleDfbPdf(cols,filename){
     toreGast:endMatch?+endMatch[2]:0,
     trainerH:trH?trH[1].trim():'',
     trainerG:trG?trG[1].trim():'',
-    H:{startelf:hPlayers.slice(0,11),bank:hPlayers.slice(11),wechsel:[]},
-    G:{startelf:gPlayers.slice(0,11),bank:gPlayers.slice(11),wechsel:[]},
-    tore,
-    karten
+    H:{startelf:hPlayers.slice(0,11),bank:hPlayers.slice(11),wechsel:evH.wechsel},
+    G:{startelf:gPlayers.slice(0,11),bank:gPlayers.slice(11),wechsel:evG.wechsel},
+    tore:[...evH.tore,...evG.tore],
+    karten:[...evH.karten,...evG.karten]
   };
 }
 
@@ -301,8 +323,10 @@ function mergeDfbPdfs(items){
   const spiel=items.find(x=>x.type==='spiel')||items[0];
   const presse=items.find(x=>x.type==='presse');
   const base=presse||spiel;
-  const hStart=(spiel?.H.startelf.length>=11?spiel.H.startelf:base.H.startelf);
-  const gStart=(spiel?.G.startelf.length>=11?spiel.G.startelf:base.G.startelf);
+  const hStart=spiel?.H.startelf.length>=11?spiel.H.startelf:base.H.startelf;
+  const gStart=spiel?.G.startelf.length>=11?spiel.G.startelf:base.G.startelf;
+  const hWechsel=presse?.H.wechsel.length?presse.H.wechsel:(spiel?.H.wechsel||[]);
+  const gWechsel=presse?.G.wechsel.length?presse.G.wechsel:(spiel?.G.wechsel||[]);
   return {
     heimName:base.heimName||spiel.heimName,
     gastName:base.gastName||spiel.gastName,
@@ -318,17 +342,19 @@ function mergeDfbPdfs(items){
     dauer:90,
     trainerH:spiel?.trainerH||base.trainerH||'',
     trainerG:spiel?.trainerG||base.trainerG||'',
-    H:{startelf:hStart,bank:spiel?.H.bank||[],wechsel:[]},
-    G:{startelf:gStart,bank:spiel?.G.bank||[],wechsel:[]},
-    tore:presse?.tore||spiel?.tore||[],
-    karten:presse?.karten||spiel?.karten||[]
+    H:{startelf:hStart,bank:spiel?.H.bank||[],wechsel:hWechsel},
+    G:{startelf:gStart,bank:spiel?.G.bank||[],wechsel:gWechsel},
+    tore:presse?.tore.length?presse.tore:(spiel?.tore||[]),
+    karten:presse?.karten.length?presse.karten:(spiel?.karten||[])
   };
 }
 
 function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
   const isHeim=seite==='H';
-  const eigenSide=merged[seite];
-  const gegnerSide=merged[isHeim?'G':'H'];
+  const eigenKey=isHeim?'H':'G';
+  const gegnerKey=isHeim?'G':'H';
+  const eigenSide=merged[eigenKey];
+  const gegnerSide=merged[gegnerKey];
 
   const startelf=eigenSide.startelf
     .map(p=>({spieler:findOrCreateKaderSpieler(p.rawName,autoAdd,p.dob),nr:p.nr}))
@@ -349,24 +375,41 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
   const gStartelf=gegnerSide.startelf.map(p=>({spieler:ensureGegner(p.rawName,p.nr,p.dob),nr:p.nr})).filter(x=>x.spieler);
   gegnerSide.bank.forEach(p=>ensureGegner(p.rawName,p.nr,p.dob));
 
-  const eigenNrs=new Set(eigenSide.startelf.map(p=>String(p.nr)));
+  // Eigene Wechsel (aus eigener PDF-Spalte)
+  const wechsel=(eigenSide.wechsel||[]).map(w=>({
+    raus:findOrCreateKaderSpieler(w.rausName,autoAdd),
+    rausNr:w.rausNr,
+    rein:findOrCreateKaderSpieler(w.reinName,autoAdd),
+    reinNr:w.reinNr,
+    minute:w.minute
+  })).filter(w=>w.raus&&w.rein);
+
+  // Gegner-Wechsel (aus Gegner-PDF-Spalte, nicht im Kader)
+  const gWechsel=(gegnerSide.wechsel||[]).map(w=>({
+    raus:ensureGegner(w.rausName,w.rausNr),
+    rausNr:w.rausNr,
+    rein:ensureGegner(w.reinName,w.reinNr),
+    reinNr:w.reinNr,
+    minute:w.minute
+  })).filter(w=>w.raus&&w.rein);
+
+  // Tore strikt nach PDF-Spalte (H = Heim, G = Gast)
   const tore=(merged.tore||[]).map(t=>{
-    const isEigen=eigenNrs.has(String(t.nr));
-    if(isEigen){
-      const hit=startelf.find(x=>String(x.nr)===String(t.nr));
-      const id=hit?hit.spieler:findOrCreateKaderSpieler(t.rawName,autoAdd);
+    if(t.seite===eigenKey){
+      const id=findOrCreateKaderSpieler(t.rawName,autoAdd);
       return {seite:'eigen',spieler:id,spielerName:t.rawName,nr:t.nr,minute:t.minute};
     }
+    ensureGegner(t.rawName,t.nr);
     return {seite:'gegner',spieler:null,spielerName:t.rawName,nr:t.nr,minute:t.minute};
   });
 
+  // Karten strikt nach PDF-Spalte (H = Heim, G = Gast)
   const karten=(merged.karten||[]).map(k=>{
-    const isEigen=eigenNrs.has(String(k.nr));
-    if(isEigen){
-      const hit=startelf.find(x=>String(x.nr)===String(k.nr));
-      const id=hit?hit.spieler:findOrCreateKaderSpieler(k.rawName,autoAdd);
+    if(k.seite===eigenKey){
+      const id=findOrCreateKaderSpieler(k.rawName,autoAdd);
       return {seite:'eigen',spieler:id,spielerName:k.rawName,nr:k.nr,art:k.art,minute:k.minute};
     }
+    ensureGegner(k.rawName,k.nr);
     return {seite:'gegner',spieler:null,spielerName:k.rawName,nr:k.nr,art:k.art,minute:k.minute};
   });
 
@@ -389,11 +432,11 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
     toreEigen:isHeim?merged.toreHeim:merged.toreGast,
     toreGegner:isHeim?merged.toreGast:merged.toreHeim,
     startelf,
-    wechsel:[],
+    wechsel,
     tore,
     karten,
     dauer:merged.dauer,
-    gegnerDaten:{spieler:gSpieler,startelf:gStartelf,wechsel:[]}
+    gegnerDaten:{spieler:gSpieler,startelf:gStartelf,wechsel:gWechsel}
   };
   normalizeGame(game);
   return game;
@@ -528,7 +571,7 @@ function renderSpiele(){
     ${pdfStatus?`<div class="m field">${esc(pdfStatus)}</div>`:''}
     ${pdfMerged?`<div class="box field">
       <div><b>${esc(pdfMerged.heimName)} – ${esc(pdfMerged.gastName)}</b> (${pdfMerged.toreHeim}:${pdfMerged.toreGast})</div>
-      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Heim-Start: ${pdfMerged.H.startelf.length} · Gast-Start: ${pdfMerged.G.startelf.length}</div>
+      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Heim-Start: ${pdfMerged.H.startelf.length} · Gast-Start: ${pdfMerged.G.startelf.length} · Wechsel H/G: ${pdfMerged.H.wechsel.length}/${pdfMerged.G.wechsel.length}</div>
       <div class="field"><label>Welche Seite ist deine Mannschaft?</label>
         <select id="pdfSeite">
           <option value="H" ${pdfSeite==='H'?'selected':''}>Heim (${esc(pdfMerged.heimName)})</option>
