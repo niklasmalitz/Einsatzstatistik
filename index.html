@@ -13,7 +13,7 @@ body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--bg
 header{background:var(--g);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;position:sticky;top:0;z-index:5}
 header h1{margin:0;font-size:20px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;border:0;background:none;padding:12px 4px;font-size:13px;color:var(--m)}
+nav button{flex:1;border:0;background:none;padding:12px 2px;font-size:12px;color:var(--m)}
 nav button.on{color:var(--g);font-weight:700}
 main{padding:12px}
 .card{background:var(--c);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
@@ -34,47 +34,99 @@ th:first-child,td:first-child{text-align:left}
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
+<button data-v="teams">Teams</button>
 <button data-v="kader">Kader</button>
 <button data-v="stats">Statistik</button>
 <button data-v="daten">Daten</button>
 </nav>
 <script>
 const KEY='einsatzstat_v1';
-let db=JSON.parse(localStorage.getItem(KEY)||'null')||{spieler:[],spiele:[]};
+let db=JSON.parse(localStorage.getItem(KEY)||'null')||{spieler:[],spiele:[],teams:[]};
+const KATEGORIEN=['Punktspiel','Pokalspiel','Testspiel'];
 const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+// Alte Daten übernehmen
+if(!db.teams)db.teams=[];
+if(!db.teams.length){db.teams=[{id:'t1',name:'1. Mannschaft'},{id:'t2',name:'2. Mannschaft'}]}
+db.spieler.forEach(s=>{
+  if(s.nachname===undefined){
+    const t=(s.name||'').trim(),i=t.lastIndexOf(' ');
+    s.vorname=i>0?t.slice(0,i):'';
+    s.nachname=i>0?t.slice(i+1):t;
+  }
+});
+db.spiele.forEach(g=>{
+  if(!g.kategorie)g.kategorie='Punktspiel';
+  if(!g.team){g.team=g.mannschaft==='2'?'t2':'t1'}
+  if(!g.ort)g.ort='heim';
+  if(!g.zeit)g.zeit='15:00';
+});
+save();
+
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const name=id=>(db.spieler.find(s=>s.id===id)||{name:'?'}).name;
+const voll=s=>(s.vorname+' '+s.nachname).trim();
+const name=id=>{const s=db.spieler.find(s=>s.id===id);return s?voll(s):'?'};
+const teamName=id=>(db.teams.find(t=>t.id===id)||{name:'?'}).name;
+const nachSort=(x,y)=>x.nachname.localeCompare(y.nachname)||x.vorname.localeCompare(y.vorname);
 let view='spiele',openGame=null;
+
+// Anzeige eines Spiels: Heim steht vorn, Auswärts dreht um
+function paarung(g){
+  const wir=esc(teamName(g.team)),sie=esc(g.gegner);
+  return g.ort==='heim'?`${wir} – ${sie}`:`${sie} – ${wir}`;
+}
+function ergebnis(g){
+  return g.ort==='heim'?`${g.toreEigen}:${g.toreGegner}`:`${g.toreGegner}:${g.toreEigen}`;
+}
+
+function renderTeams(){
+  const a=$('#app');
+  a.innerHTML=`<div class="card"><b>Neue Mannschaft</b><div class="row" style="margin-top:8px"><input id="tn" placeholder="Name der Mannschaft"><button class="b" id="tadd">+</button></div></div>`+
+  db.teams.map(t=>`<div class="card"><div class="row"><input data-tn="${t.id}" value="${esc(t.name)}"><button class="b s" data-td="${t.id}">Löschen</button></div><div class="m" style="margin-top:4px">${db.spiele.filter(g=>g.team===t.id).length} Spiele</div></div>`).join('');
+  $('#tadd').onclick=()=>{const n=$('#tn').value.trim();if(!n)return;db.teams.push({id:uid(),name:n});save();renderTeams()};
+  a.querySelectorAll('[data-tn]').forEach(i=>i.onchange=()=>{const n=i.value.trim();if(!n)return renderTeams();db.teams.find(t=>t.id===i.dataset.tn).name=n;save()});
+  a.querySelectorAll('[data-td]').forEach(b=>b.onclick=()=>{
+    if(db.spiele.some(g=>g.team===b.dataset.td))return alert('Diese Mannschaft hat noch Spiele und kann nicht gelöscht werden.');
+    if(confirm('Mannschaft löschen?')){db.teams=db.teams.filter(t=>t.id!==b.dataset.td);save();renderTeams()}
+  });
+}
 
 function renderKader(){
   const a=$('#app');
-  a.innerHTML=`<div class="card"><div class="row"><input id="nn" placeholder="Neuer Spieler"><button class="b" id="add">+</button></div></div>`+
-  db.spieler.sort((x,y)=>x.name.localeCompare(y.name)).map(s=>`<div class="card row"><span class="sp">${esc(s.name)}</span><button class="b s" data-del="${s.id}">Löschen</button></div>`).join('');
-  $('#add').onclick=()=>{const n=$('#nn').value.trim();if(!n)return;db.spieler.push({id:uid(),name:n});save();renderKader()};
+  a.innerHTML=`<div class="card"><div class="row"><input id="vn" placeholder="Vorname"><input id="nn" placeholder="Nachname"></div>
+    <div class="row" style="margin-top:8px"><button class="b sp" id="add">Spieler hinzufügen</button></div>
+    <div class="m" style="margin-top:6px">${db.spieler.length} Spieler im Kader</div></div>`+
+  db.spieler.slice().sort(nachSort).map(s=>`<div class="card row"><span class="sp">${esc(s.nachname)}, ${esc(s.vorname)}</span><button class="b s" data-del="${s.id}">Löschen</button></div>`).join('');
+  $('#add').onclick=()=>{
+    const v=$('#vn').value.trim(),n=$('#nn').value.trim();
+    if(!v||!n)return alert('Bitte Vor- und Nachname eintragen');
+    db.spieler.push({id:uid(),vorname:v,nachname:n});save();renderKader();
+  };
   a.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Spieler löschen?')){db.spieler=db.spieler.filter(s=>s.id!==b.dataset.del);save();renderKader()}});
 }
   function renderSpiele(){
   const a=$('#app');
   if(openGame){return renderSpiel(openGame)}
-  const liste=db.spiele.slice().sort((x,y)=>y.datum.localeCompare(x.datum));
-  a.innerHTML=`<div class="card">
-    <div class="row"><select id="mt"><option value="1">1. Mannschaft</option><option value="2">2. Mannschaft</option></select></div>
-    <div class="row" style="margin-top:8px"><input id="gg" placeholder="Gegner"></div>
-    <div class="row" style="margin-top:8px"><input id="dt" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-    <div class="row" style="margin-top:8px"><button class="b sp" id="ns">Neues Spiel anlegen</button></div></div>`+
-  liste.map(g=>`<div class="card row" data-g="${g.id}"><div class="sp"><b>${g.mannschaft}. Mannschaft</b> gegen ${esc(g.gegner)}<div class="m">${g.datum} · ${g.toreEigen}:${g.toreGegner}</div></div><span>›</span></div>`).join('');
+  const liste=db.spiele.slice().sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
+  a.innerHTML=`<div class="card"><b>Neues Spiel</b>
+    <div style="margin-top:8px"><select id="mt">${db.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:8px"><select id="ka">${KATEGORIEN.map(k=>`<option>${k}</option>`).join('')}</select><select id="or"><option value="heim">Heimspiel</option><option value="auswaerts">Auswärtsspiel</option></select></div>
+    <div style="margin-top:8px"><input id="gg" placeholder="Gegner"></div>
+    <div class="row" style="margin-top:8px"><input id="dt" type="date" value="${new Date().toISOString().slice(0,10)}"><input id="zt" type="time" value="15:00"></div>
+    <div class="row" style="margin-top:8px"><button class="b sp" id="ns">Spiel anlegen</button></div></div>`+
+  liste.map(g=>`<div class="card row" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${g.ort==='heim'?'Heim':'Auswärts'} · ${g.datum} um ${g.zeit} Uhr</div></div><b>${ergebnis(g)}</b><span>›</span></div>`).join('');
   $('#ns').onclick=()=>{
-    const g=$('#gg').value.trim();if(!g)return alert('Bitte Gegner eintragen');
-    const spiel={id:uid(),mannschaft:$('#mt').value,gegner:g,datum:$('#dt').value,toreEigen:0,toreGegner:0,startelf:[],wechsel:[],tore:[],karten:[],dauer:90};
+    const gegner=$('#gg').value.trim();if(!gegner)return alert('Bitte Gegner eintragen');
+    const spiel={id:uid(),team:$('#mt').value,kategorie:$('#ka').value,ort:$('#or').value,gegner,datum:$('#dt').value,zeit:$('#zt').value||'15:00',toreEigen:0,toreGegner:0,startelf:[],wechsel:[],tore:[],karten:[],dauer:90};
     db.spiele.push(spiel);save();openGame=spiel.id;renderSpiele();
   };
   a.querySelectorAll('[data-g]').forEach(c=>c.onclick=()=>{openGame=c.dataset.g;renderSpiele()});
 }
 
 function spielerOptionen(ids){
-  return db.spieler.slice().sort((x,y)=>x.name.localeCompare(y.name)).filter(s=>!ids||ids.includes(s.id)).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  return db.spieler.slice().sort(nachSort).filter(s=>!ids||ids.includes(s.id)).map(s=>`<option value="${s.id}">${esc(s.nachname)}, ${esc(s.vorname)}</option>`).join('');
 }
 
 function aufDemPlatz(g,minute){
@@ -87,9 +139,14 @@ function renderSpiel(id){
   const g=db.spiele.find(x=>x.id===id);const a=$('#app');
   const eingesetzt=new Set([...g.startelf,...g.wechsel.map(w=>w.rein)]);
   const jetzt=aufDemPlatz(g,999);
+  const heim=g.ort==='heim';
   a.innerHTML=`
-  <div class="card"><div class="row"><button class="b s" id="zur">‹ Zurück</button><span class="sp" style="text-align:center"><b>${g.mannschaft}. Mannschaft</b> gegen ${esc(g.gegner)}</span></div>
-  <div class="row" style="margin-top:8px"><span>Ergebnis</span><input id="te" type="number" value="${g.toreEigen}" style="width:70px"><span>:</span><input id="tg" type="number" value="${g.toreGegner}" style="width:70px"><span class="m">Spieldauer</span><input id="du" type="number" value="${g.dauer}" style="width:70px"></div></div>
+  <div class="card"><div class="row"><button class="b s" id="zur">‹ Zurück</button><span class="sp" style="text-align:center"><b>${paarung(g)}</b></span></div>
+  <div class="m" style="margin-top:6px">${g.kategorie} · ${heim?'Heimspiel':'Auswärtsspiel'} · ${g.datum} um ${g.zeit} Uhr</div>
+  <div class="row" style="margin-top:8px"><input id="d2" type="date" value="${g.datum}"><input id="z2" type="time" value="${g.zeit}"></div>
+  <div class="row" style="margin-top:8px"><select id="k2">${KATEGORIEN.map(k=>`<option ${k===g.kategorie?'selected':''}>${k}</option>`).join('')}</select><select id="o2"><option value="heim" ${heim?'selected':''}>Heimspiel</option><option value="auswaerts" ${heim?'':'selected'}>Auswärtsspiel</option></select></div>
+  <div class="row" style="margin-top:8px"><span class="m" style="width:90px">${heim?esc(teamName(g.team)):esc(g.gegner)}</span><input id="ta" type="number" value="${heim?g.toreEigen:g.toreGegner}" style="width:70px"><span>:</span><input id="tb" type="number" value="${heim?g.toreGegner:g.toreEigen}" style="width:70px"><span class="m sp">${heim?esc(g.gegner):esc(teamName(g.team))}</span></div>
+  <div class="row" style="margin-top:8px"><span class="m">Spieldauer in Minuten</span><input id="du" type="number" value="${g.dauer}" style="width:80px"></div></div>
   <div class="card"><b>Startelf (${g.startelf.length} von 11)</b>
     ${g.startelf.map(p=>`<div class="row" style="margin-top:6px"><span class="sp">${esc(name(p))}</span><button class="b s" data-rs="${p}">x</button></div>`).join('')}
     <div class="row" style="margin-top:8px"><select id="sel"><option value="">Spieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.startelf.includes(i)))}</select><button class="b" id="sadd">+</button></div></div>
@@ -101,24 +158,29 @@ function renderSpiel(id){
   <div class="card"><b>Tore</b>
     ${g.tore.map((t,i)=>`<div class="row m" style="margin-top:6px"><span class="sp">${t.minute}'  ${esc(name(t.spieler))}</span><button class="b s" data-rt="${i}">x</button></div>`).join('')}
     <div style="margin-top:8px"><select id="ts"><option value="">Torschütze</option>${spielerOptionen([...eingesetzt])}</select></div>
-    <div class="row" style="margin-top:6px"><input id="tm" type="number" placeholder="Minute"><button class="b" id="tadd">Tor eintragen</button></div></div>
+    <div class="row" style="margin-top:6px"><input id="tm" type="number" placeholder="Minute"><button class="b" id="tadd2">Tor eintragen</button></div></div>
   <div class="card"><b>Karten</b>
     ${g.karten.map((k,i)=>`<div class="row m" style="margin-top:6px"><span class="sp">${k.minute}'  ${esc(name(k.spieler))} (${k.art})</span><button class="b s" data-rk="${i}">x</button></div>`).join('')}
     <div style="margin-top:8px"><select id="ks"><option value="">Spieler</option>${spielerOptionen([...eingesetzt])}</select></div>
-    <div class="row" style="margin-top:6px"><select id="ka"><option>gelb</option><option>gelb-rot</option><option>rot</option></select><input id="km" type="number" placeholder="Minute"><button class="b" id="kadd">+</button></div></div>
+    <div class="row" style="margin-top:6px"><select id="ka2"><option>gelb</option><option>gelb-rot</option><option>rot</option></select><input id="km" type="number" placeholder="Minute"><button class="b" id="kadd">+</button></div></div>
   <div class="card"><button class="b d" id="gdel">Spiel löschen</button></div>`;
   const neu=()=>{save();renderSpiel(id)};
   $('#zur').onclick=()=>{openGame=null;renderSpiele()};
-  $('#te').onchange=e=>{g.toreEigen=+e.target.value;save()};
-  $('#tg').onchange=e=>{g.toreGegner=+e.target.value;save()};
+  $('#d2').onchange=e=>{if(e.target.value){g.datum=e.target.value;neu()}};
+  $('#z2').onchange=e=>{if(e.target.value){g.zeit=e.target.value;neu()}};
+  $('#k2').onchange=e=>{g.kategorie=e.target.value;neu()};
+  $('#o2').onchange=e=>{g.ort=e.target.value;neu()};
+  // Das Ergebnis wird so gezeigt, wie es auf dem Spielbericht steht: Heimteam zuerst
+  $('#ta').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreEigen=v;else g.toreGegner=v;neu()};
+  $('#tb').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreGegner=v;else g.toreEigen=v;neu()};
   $('#du').onchange=e=>{g.dauer=+e.target.value||90;save()};
   $('#sadd').onclick=()=>{const v=$('#sel').value;if(!v)return;if(g.startelf.length>=11)return alert('Die Startelf ist schon voll');g.startelf.push(v);neu()};
   a.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{g.startelf=g.startelf.filter(p=>p!==b.dataset.rs);neu()});
   $('#wadd').onclick=()=>{const r=$('#wr').value,i=$('#wi').value,m=+$('#wm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');g.wechsel.push({raus:r,rein:i,minute:m});neu()};
   a.querySelectorAll('[data-rw]').forEach(b=>b.onclick=()=>{g.wechsel.splice(+b.dataset.rw,1);neu()});
-  $('#tadd').onclick=()=>{const s=$('#ts').value,m=+$('#tm').value;if(!s||!m)return alert('Bitte alles ausfüllen');g.tore.push({spieler:s,minute:m});neu()};
+  $('#tadd2').onclick=()=>{const s=$('#ts').value,m=+$('#tm').value;if(!s||!m)return alert('Bitte alles ausfüllen');g.tore.push({spieler:s,minute:m});neu()};
   a.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{g.tore.splice(+b.dataset.rt,1);neu()});
-  $('#kadd').onclick=()=>{const s=$('#ks').value,m=+$('#km').value;if(!s||!m)return alert('Bitte alles ausfüllen');g.karten.push({spieler:s,minute:m,art:$('#ka').value});neu()};
+  $('#kadd').onclick=()=>{const s=$('#ks').value,m=+$('#km').value;if(!s||!m)return alert('Bitte alles ausfüllen');g.karten.push({spieler:s,minute:m,art:$('#ka2').value});neu()};
   a.querySelectorAll('[data-rk]').forEach(b=>b.onclick=()=>{g.karten.splice(+b.dataset.rk,1);neu()});
   $('#gdel').onclick=()=>{if(confirm('Spiel wirklich löschen?')){db.spiele=db.spiele.filter(x=>x.id!==id);openGame=null;save();renderSpiele()}};
 }
@@ -128,10 +190,10 @@ function saison(datum){
   return d.getMonth()>=6?`${j}/${String(j+1).slice(2)}`:`${j-1}/${String(j).slice(2)}`;
 }
 
-let filterSaison='alle',filterMannschaft='alle',sortierung='einsaetze';
+let fSaison='alle',fTeam='alle',fKat='alle',sortierung='einsaetze';
 
 function berechne(){
-  const spiele=db.spiele.filter(g=>(filterSaison==='alle'||saison(g.datum)===filterSaison)&&(filterMannschaft==='alle'||g.mannschaft===filterMannschaft));
+  const spiele=db.spiele.filter(g=>(fSaison==='alle'||saison(g.datum)===fSaison)&&(fTeam==='alle'||g.team===fTeam)&&(fKat==='alle'||g.kategorie===fKat));
   const st={};
   const z=id=>st[id]||(st[id]={id,einsaetze:0,startelf:0,ein:0,aus:0,minuten:0,tore:0,gelb:0,gelbrot:0,rot:0});
   spiele.forEach(g=>{
@@ -159,23 +221,25 @@ function renderStats(){
   const {spiele,liste}=berechne();
   liste.sort((x,y)=>y[sortierung]-x[sortierung]||name(x.id).localeCompare(name(y.id)));
   a.innerHTML=`<div class="card">
-    <div class="row"><select id="fs"><option value="alle">Gesamt</option>${saisons.map(s=>`<option ${s===filterSaison?'selected':''}>${s}</option>`).join('')}</select>
-    <select id="fm"><option value="alle">Beide Mannschaften</option><option value="1" ${filterMannschaft==='1'?'selected':''}>1. Mannschaft</option><option value="2" ${filterMannschaft==='2'?'selected':''}>2. Mannschaft</option></select></div>
-    <div class="row" style="margin-top:8px"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten</option><option value="tore">nach Toren</option></select></div>
+    <div class="row"><select id="fs"><option value="alle">Gesamt</option>${saisons.map(s=>`<option ${s===fSaison?'selected':''}>${s}</option>`).join('')}</select>
+    <select id="fk"><option value="alle">Alle Kategorien</option>${KATEGORIEN.map(k=>`<option ${k===fKat?'selected':''}>${k}</option>`).join('')}</select></div>
+    <div style="margin-top:8px"><select id="ft"><option value="alle">Alle Mannschaften</option>${db.teams.map(t=>`<option value="${t.id}" ${t.id===fTeam?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+    <div style="margin-top:8px"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten</option><option value="tore">nach Toren</option></select></div>
     <div class="m" style="margin-top:6px">${spiele.length} Spiele in dieser Auswahl</div></div>
   <div class="card" style="overflow-x:auto"><table>
     <tr><th>Spieler</th><th>Eins.</th><th>Start</th><th>Ein</th><th>Aus</th><th>Min</th><th>Tore</th><th>G</th><th>GR</th><th>R</th></tr>
     ${liste.map(s=>`<tr><td>${esc(name(s.id))}</td><td>${s.einsaetze}</td><td>${s.startelf}</td><td>${s.ein}</td><td>${s.aus}</td><td>${s.minuten}</td><td>${s.tore}</td><td>${s.gelb}</td><td>${s.gelbrot}</td><td>${s.rot}</td></tr>`).join('')||'<tr><td colspan="10" class="m">Noch keine Daten</td></tr>'}
   </table></div>`;
   $('#so').value=sortierung;
-  $('#fs').onchange=e=>{filterSaison=e.target.value;renderStats()};
-  $('#fm').onchange=e=>{filterMannschaft=e.target.value;renderStats()};
+  $('#fs').onchange=e=>{fSaison=e.target.value;renderStats()};
+  $('#fk').onchange=e=>{fKat=e.target.value;renderStats()};
+  $('#ft').onchange=e=>{fTeam=e.target.value;renderStats()};
   $('#so').onchange=e=>{sortierung=e.target.value;renderStats()};
 }
 
 function renderDaten(){
   const a=$('#app');
-  a.innerHTML=`<div class="card"><b>Sicherung</b><div class="m" style="margin:6px 0">Exportiere regelmäßig eine Sicherung. Sie enthält Kader und alle Spiele.</div>
+  a.innerHTML=`<div class="card"><b>Sicherung</b><div class="m" style="margin:6px 0">Exportiere regelmäßig eine Sicherung. Sie enthält Mannschaften, Kader und alle Spiele.</div>
     <button class="b" id="ex">Daten exportieren</button></div>
   <div class="card"><b>Import</b><div class="m" style="margin:6px 0">Achtung: Der Import ersetzt alle Daten auf diesem Gerät.</div>
     <input type="file" id="im" accept=".json,application/json"></div>`;
@@ -193,7 +257,9 @@ function renderDaten(){
         const d=JSON.parse(r.result);
         if(!Array.isArray(d.spieler)||!Array.isArray(d.spiele))throw 0;
         if(!confirm('Alle vorhandenen Daten werden ersetzt. Fortfahren?'))return;
-        db=d;save();alert('Import erfolgreich');show('spiele');
+        localStorage.setItem(KEY,JSON.stringify(d));
+        alert('Import erfolgreich, die App lädt neu');
+        location.reload();
       }catch(x){alert('Die Datei ist keine gültige Sicherung')}
     };
     r.readAsText(f);
@@ -204,8 +270,8 @@ function show(v){
   view=v;
   if(v!=='spiele')openGame=null;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
-  $('#titel').textContent={spiele:'Spiele',kader:'Kader',stats:'Statistik',daten:'Daten'}[v];
-  ({spiele:renderSpiele,kader:renderKader,stats:renderStats,daten:renderDaten})[v]();
+  $('#titel').textContent={spiele:'Spiele',teams:'Mannschaften',kader:'Kader',stats:'Statistik',daten:'Daten'}[v];
+  ({spiele:renderSpiele,teams:renderTeams,kader:renderKader,stats:renderStats,daten:renderDaten})[v]();
 }
 
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
