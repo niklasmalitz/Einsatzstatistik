@@ -22,7 +22,8 @@ main{padding:12px}
 .card.draw{background:#e8f0fa;border-left:5px solid #1769aa}
 .row{display:flex;align-items:center;gap:8px}
 .sp{flex:1}
-input,select{font-size:16px;padding:10px;border:1px solid #ccd4dc;border-radius:8px;width:100%;background:#fff;min-width:0}
+input,select,textarea{font-size:16px;padding:10px;border:1px solid #ccd4dc;border-radius:8px;width:100%;background:#fff;min-width:0;font-family:inherit}
+textarea{min-height:110px;resize:vertical}
 button.b{background:var(--g);color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px}
 button.s{background:#e4e9ee;color:var(--t)}
 button.d{background:var(--r)}
@@ -30,6 +31,7 @@ button.plus{font-size:24px;line-height:1;padding:6px 16px;flex:none}
 .m{color:var(--m);font-size:13px}
 .field{margin-top:8px}
 .field label{display:block;color:var(--m);font-size:12px;margin:0 0 4px 2px}
+.box{background:#f7f9fb;border:1px solid #dce3ea;border-radius:8px;padding:10px;font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:6px 4px;text-align:center;border-bottom:1px solid #eee}
 th:first-child,td:first-child{text-align:left}
@@ -78,10 +80,10 @@ const teamName=id=>(db.teams.find(t=>t.id===id)||{name:'?'}).name;
 const nachSort=(x,y)=>x.nachname.localeCompare(y.nachname)||x.vorname.localeCompare(y.vorname);
 let view='spiele',openGame=null;
 let showForm=false,gfSaison='alle',gfTeam='alle';
+let importDraft=null,importStatus='';
 
 function paarung(g){const wir=esc(teamName(g.team)),sie=esc(g.gegner);return g.ort==='heim'?`${wir} – ${sie}`:`${sie} – ${wir}`;}
 function ergebnis(g){return g.ort==='heim'?`${g.toreEigen}:${g.toreGegner}`:`${g.toreGegner}:${g.toreEigen}`;}
-// Sieg, Niederlage oder Unentschieden aus Sicht der eigenen Mannschaft
 function ausgang(g){const e=+g.toreEigen||0,o=+g.toreGegner||0;return e>o?'win':e<o?'loss':'draw';}
 function spielSaison(g){return g.saison||saison(g.datum);}
 
@@ -97,6 +99,166 @@ function altersSchnitt(g){
   const ids=[...new Set([...g.startelf,...g.wechsel.map(w=>w.rein)])];
   const werte=ids.map(id=>{const s=db.spieler.find(p=>p.id===id);return s?alterAm(s.geburtsdatum,g.datum):null;}).filter(x=>x!==null);
   return werte.length?{wert:werte.reduce((a,b)=>a+b,0)/werte.length,anzahl:werte.length,gesamt:ids.length}:null;
+}
+
+// --- FuPa-Link & Text-Parser ---
+function slugToTitle(slug){
+  return slug
+    .replace(/-(m|w|u\d+)\d*$/i,'')
+    .split('-')
+    .filter(Boolean)
+    .map(w=>w.charAt(0).toUpperCase()+w.slice(1))
+    .join(' ')
+    .replace(/\bSv\b/g,'SV')
+    .replace(/\bFsv\b/g,'FSV')
+    .replace(/\bBsc\b/g,'BSC')
+    .replace(/\bVfb\b/g,'VfB')
+    .replace(/\bVfl\b/g,'VfL')
+    .replace(/\bTsg\b/g,'TSG')
+    .replace(/\bSc\b/g,'SC')
+    .replace(/\bFc\b/g,'FC');
+}
+
+function parseFupaUrl(raw){
+  const m=String(raw||'').trim().match(/fupa\.net\/match\/([^/?#]+)/i);
+  if(!m)return null;
+  const slug=m[1];
+  const parts=slug.split('-');
+  // Versucht Trennung zwischen Heim- und Gastteam anhand "-m1-" / "-w1-" / "-u19-"
+  const splitMatch=slug.match(/^(.+?-(?:m|w|u\d+)\d*)-(.+?)-(\d+)$/i);
+  if(splitMatch){
+    return{
+      heim:slugToTitle(splitMatch[1]),
+      gast:slugToTitle(splitMatch[2]),
+      matchId:splitMatch[3],
+      slug
+    };
+  }
+  return {heim:'',gast:'',matchId:'',slug,parts};
+}
+
+function findOrCreateSpieler(vollname, autoAdd){
+  const clean=vollname.replace(/\s+/g,' ').trim();
+  if(!clean)return null;
+  const norm=clean.toLowerCase();
+  let hit=db.spieler.find(s=>voll(s).toLowerCase()===norm);
+  if(hit)return hit.id;
+  const parts=clean.split(' ');
+  const vorname=parts.length>1?parts.slice(0,-1).join(' '):'';
+  const nachname=parts.length>1?parts[parts.length-1]:clean;
+  hit=db.spieler.find(s=>s.nachname.toLowerCase()===nachname.toLowerCase()&&(!vorname||s.vorname.toLowerCase().startsWith(vorname.toLowerCase())));
+  if(hit)return hit.id;
+  if(!autoAdd)return null;
+  const neu={id:uid(),vorname,nachname,geburtsdatum:''};
+  db.spieler.push(neu);
+  return neu.id;
+}
+
+function parseFupaText(text, urlMeta, eigenTeamId, autoAdd){
+  const lines=String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const full=lines.join('\n');
+  const draft={
+    heim:urlMeta?.heim||'',
+    gast:urlMeta?.gast||'',
+    toreHeim:null,
+    toreGast:null,
+    datum:'',
+    zeit:'15:00',
+    liga:'',
+    saison:'',
+    schiedsrichter:'',
+    zuschauer:'',
+    tore:[],
+    karten:[],
+    wechsel:[],
+    startelfNamen:[],
+    unbekannte:[]
+  };
+
+  // Ergebnis z. B. "2:1" oder "2 : 1"
+  const scoreMatch=full.match(/(?:^|\n|\s)(\d{1,2})\s*[:：]\s*(\d{1,2})(?:\s|\n|$)/);
+  if(scoreMatch){draft.toreHeim=+scoreMatch[1];draft.toreGast=+scoreMatch[2];}
+
+  // Datum DD.MM.YYYY
+  const dateMatch=full.match(/\b(\d{2})\.(\d{2})\.(\d{4})\b/);
+  if(dateMatch){
+    draft.datum=`${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    draft.saison=saison(draft.datum);
+  }
+  const timeMatch=full.match(/\b(\d{1,2}:\d{2})\s*(?:Uhr)?\b/);
+  if(timeMatch)draft.zeit=timeMatch[1].padStart(5,'0');
+
+  const srMatch=full.match(/(?:Schiedsrichter|SR)[:\s]+([^\n]+)/i);
+  if(srMatch)draft.schiedsrichter=srMatch[1].trim();
+  const zuMatch=full.match(/(?:Zuschauer)[:\s]+(\d[\d.\s]*)/i);
+  if(zuMatch)draft.zuschauer=zuMatch[1].replace(/[^\d]/g,'');
+
+  // Einfache Ereigniszeilen wie "23' Max Mustermann" oder "Tor: 23. Max Mustermann"
+  lines.forEach(line=>{
+    const minMatch=line.match(/(\d{1,3})\s*['′`]/);
+    if(!minMatch)return;
+    const min=+minMatch[1];
+    if(/gelb.?rot/i.test(line)){
+      const p=line.replace(/.*?\d{1,3}\s*['′`]\s*/,'').replace(/\(.*?\)/g,'').trim();
+      if(p)draft.karten.push({name:p,minute:min,art:'gelb-rot'});
+    }else if(/\brot\b/i.test(line)&&!/gelb/i.test(line)){
+      const p=line.replace(/.*?\d{1,3}\s*['′`]\s*/,'').replace(/\(.*?\)/g,'').trim();
+      if(p)draft.karten.push({name:p,minute:min,art:'rot'});
+    }else if(/\bgelb\b/i.test(line)){
+      const p=line.replace(/.*?\d{1,3}\s*['′`]\s*/,'').replace(/\(.*?\)/g,'').trim();
+      if(p)draft.karten.push({name:p,minute:min,art:'gelb'});
+    }else if(/tor|1:0|0:1|treffer|⚽/i.test(line)){
+      const p=line.replace(/.*?(?:tor|treffer|⚽)[:\s-]*/i,'').replace(/\(.*?\)/g,'').trim();
+      if(p)draft.tore.push({name:p,minute:min});
+    }
+  });
+
+  // Eigene Mannschaft zuordnen, falls im Kader/Team-Namen erkennbar
+  const eigenName=teamName(eigenTeamId).toLowerCase();
+  let ort='heim';
+  if(draft.gast&&draft.gast.toLowerCase().includes(eigenName.split(' ')[0]))ort='auswaerts';
+
+  const toreEigen=ort==='heim'?(draft.toreHeim??0):(draft.toreGast??0);
+  const toreGegner=ort==='heim'?(draft.toreGast??0):(draft.toreHeim??0);
+  const gegner=ort==='heim'?(draft.gast||'Gegner'):(draft.heim||'Gegner');
+
+  const toreIds=[];
+  draft.tore.forEach(t=>{
+    const id=findOrCreateSpieler(t.name,autoAdd);
+    if(id)toreIds.push({spieler:id,minute:t.minute});
+    else draft.unbekannte.push(t.name);
+  });
+  const kartenIds=[];
+  draft.karten.forEach(k=>{
+    const id=findOrCreateSpieler(k.name,autoAdd);
+    if(id)kartenIds.push({spieler:id,minute:k.minute,art:k.art});
+    else draft.unbekannte.push(k.name);
+  });
+
+  draft.spiel={
+    id:uid(),
+    team:eigenTeamId,
+    kategorie:'Punktspiel',
+    ort,
+    gegner,
+    datum:draft.datum||new Date().toISOString().slice(0,10),
+    zeit:draft.zeit,
+    saison:draft.saison,
+    liga:draft.liga,
+    schiedsrichter:draft.schiedsrichter,
+    assistent1:'',
+    assistent2:'',
+    zuschauer:draft.zuschauer,
+    toreEigen,
+    toreGegner,
+    startelf:[],
+    wechsel:[],
+    tore:toreIds,
+    karten:kartenIds,
+    dauer:90
+  };
+  draft.unbekannte=[...new Set(draft.unbekannte)];
+  return draft;
 }
 
 function renderTeams(){
@@ -135,7 +297,25 @@ function renderSpiele(){
     .filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam))
     .sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
 
-  const formular=showForm?`<div class="card"><b>Neues Spiel</b>
+  const importCard=`<div class="card"><b>Aus FuPa-Link / Spielbericht übernehmen</b>
+    <div class="m field">Direktes Nachladen aus dem Browser wird von FuPa meist blockiert. Nutze den Link für Teamnamen + optional kopierten Spielbericht/Ticker darunter.</div>
+    <div class="field"><input id="fupaUrl" placeholder="https://www.fupa.net/match/..."></div>
+    <div class="row field">
+      <button class="b s" id="fupaFetch">Link auswerten / Fetch testen</button>
+      <label class="m row" style="gap:6px"><input type="checkbox" id="fupaAuto" style="width:auto">Unbekannte Spieler anlegen</label>
+    </div>
+    <div class="field"><textarea id="fupaText" placeholder="Optional: Spielbericht, Ergebnis, Datum, Tor- und Kartenzeilen hier einfügen..."></textarea></div>
+    <div class="row field"><button class="b" id="fupaParse">Vorschau erstellen</button></div>
+    ${importStatus?`<div class="m field">${esc(importStatus)}</div>`:''}
+    ${importDraft?`<div class="box field">
+      <div><b>Vorschau:</b> ${esc(teamName(importDraft.spiel.team))} ${importDraft.spiel.ort==='heim'?'–':'@'} ${esc(importDraft.spiel.gegner)} (${importDraft.spiel.toreEigen}:${importDraft.spiel.toreGegner})</div>
+      <div class="m">Datum: ${esc(importDraft.spiel.datum)} ${esc(importDraft.spiel.zeit)} · Tore: ${importDraft.spiel.tore.length} · Karten: ${importDraft.spiel.karten.length}</div>
+      ${importDraft.unbekannte.length?`<div class="m">Nicht im Kader (ohne Haken übersprungen): ${esc(importDraft.unbekannte.join(', '))}</div>`:''}
+      <div class="row field"><button class="b" id="fupaSave">Spiel übernehmen & öffnen</button><button class="b s" id="fupaClear">Verwerfen</button></div>
+    </div>`:''}
+  </div>`;
+
+  const formular=showForm?importCard+`<div class="card"><b>Neues Spiel</b>
     <div class="field"><label>Mannschaft</label><select id="mt">${db.teams.map(t=>`<option value="${t.id}" ${t.id===gfTeam?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
     <div class="row field"><select id="ka">${KATEGORIEN.map(k=>`<option>${k}</option>`).join('')}</select><select id="or"><option value="heim">Heimspiel</option><option value="auswaerts">Auswärtsspiel</option></select></div>
     <div class="field"><input id="gg" placeholder="Gegner"></div>
@@ -160,6 +340,55 @@ function renderSpiele(){
   $('#gfs').onchange=e=>{gfSaison=e.target.value;renderSpiele();};
   $('#gft').onchange=e=>{gfTeam=e.target.value;renderSpiele();};
   if(showForm){
+    const getTeamId=()=>$('#mt').value||(gfTeam!=='alle'?gfTeam:db.teams[0]?.id||'t1');
+    $('#fupaParse').onclick=()=>{
+      const urlMeta=parseFupaUrl($('#fupaUrl').value);
+      const autoAdd=$('#fupaAuto').checked;
+      const draft=parseFupaText($('#fupaText').value,urlMeta,getTeamId(),autoAdd);
+      if(autoAdd)save();
+      importDraft=draft;
+      importStatus=urlMeta?`Link erkannt: ${urlMeta.heim} vs. ${urlMeta.gast}`:'Kein FuPa-Match-Link erkannt, Text wurde trotzdem geprüft.';
+      renderSpiele();
+    };
+    $('#fupaFetch').onclick=async()=>{
+      const raw=$('#fupaUrl').value.trim();
+      const urlMeta=parseFupaUrl(raw);
+      if(urlMeta){
+        $('#gg').value=urlMeta.gast||$('#gg').value;
+        importStatus=`Link geparst (${urlMeta.heim} – ${urlMeta.gast}). Versuche direkten Abruf...`;
+        renderSpiele();
+      }
+      try{
+        const res=await fetch(raw);
+        if(!res.ok)throw new Error('HTTP '+res.status);
+        const html=await res.text();
+        const doc=new DOMParser().parseFromString(html,'text/html');
+        const txt=(doc.body?.innerText||'').trim();
+        if(txt.length>200){
+          $('#fupaText').value=txt.slice(0,8000);
+          importStatus='Seite konnte direkt geladen werden – klicke auf „Vorschau erstellen“.';
+        }else{
+          importStatus='Antwort ohne Spielbericht (vermutlich Schutzseite). Bitte Text manuell einfügen.';
+        }
+      }catch(_){
+        importStatus='Direkter Abruf durch CORS/FuPa blockiert. Teamnamen aus Link wurden übernommen; bitte Bericht/Ticker unten einfügen.';
+      }
+      renderSpiele();
+    };
+    if(importDraft){
+      $('#fupaSave').onclick=()=>{
+        const sp=importDraft.spiel;
+        sp.team=getTeamId();
+        db.spiele.push(sp);
+        save();
+        importDraft=null;
+        importStatus='';
+        showForm=false;
+        openGame=sp.id;
+        renderSpiele();
+      };
+      $('#fupaClear').onclick=()=>{importDraft=null;importStatus='';renderSpiele();};
+    }
     $('#ns').onclick=()=>{
       const gegner=$('#gg').value.trim();
       if(!gegner)return alert('Bitte Gegner eintragen');
