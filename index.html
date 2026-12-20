@@ -36,6 +36,11 @@ button.plus{font-size:24px;line-height:1;padding:6px 16px;flex:none}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:6px 4px;text-align:center;border-bottom:1px solid #eee}
 th:first-child,td:first-child{text-align:left}
+.kader-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #eef2f5}
+.kader-row:last-child{border-bottom:0;padding-bottom:0}
+.kader-name{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kader-dob{width:136px;flex:none;font-size:13px;padding:6px 8px}
+.kader-del{padding:6px 10px;font-size:13px;flex:none}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
@@ -585,8 +590,14 @@ function renderTeams(){
 
 function renderKader(){
   const a=$('#app');
-  a.innerHTML=`<div class="card"><b>Neuen Spieler anlegen</b><div class="row field"><input id="vn" placeholder="Vorname"><input id="nn" placeholder="Nachname"></div><div class="field"><label>Geburtsdatum</label><input id="gb" type="date"></div><div class="row field"><button class="b sp" id="add">Spieler hinzufügen</button></div><div class="m field">${db.spieler.length} Spieler im Kader</div></div>`+
-  db.spieler.slice().sort(nachSort).map(s=>`<div class="card"><div class="row"><span class="sp"><b>${esc(s.nachname)}, ${esc(s.vorname)}</b></span><button class="b s" data-del="${s.id}">Löschen</button></div><div class="field"><label>Geburtsdatum</label><input type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}"></div></div>`).join('');
+  const sorted=db.spieler.slice().sort(nachSort);
+  a.innerHTML=`<div class="card">
+    <div class="row"><input id="vn" placeholder="Vorname"><input id="nn" placeholder="Nachname"><input id="gb" type="date" style="width:142px;flex:none"><button class="b" id="add">+</button></div>
+    <div class="m field">${db.spieler.length} Spieler im Kader</div>
+  </div>
+  <div class="card">`+
+  (sorted.length?sorted.map(s=>`<div class="kader-row"><span class="kader-name" title="${esc(s.nachname)}, ${esc(s.vorname)}"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}</span><input class="kader-dob" type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}" title="Geburtsdatum"><button class="b s kader-del" data-del="${s.id}">×</button></div>`).join(''):'<div class="m">Noch keine Spieler im Kader</div>')+
+  `</div>`;
   $('#add').onclick=()=>{const v=$('#vn').value.trim(),n=$('#nn').value.trim(),gb=$('#gb').value;if(!v||!n||!gb)return alert('Bitte Vorname, Nachname und Geburtsdatum eintragen');db.spieler.push({id:uid(),vorname:v,nachname:n,geburtsdatum:gb});save();renderKader();};
   a.querySelectorAll('[data-dob]').forEach(i=>i.onchange=()=>{const s=kaderSpieler(i.dataset.dob);if(s){s.geburtsdatum=i.value;save();}});
   a.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Spieler löschen?')){db.spieler=db.spieler.filter(s=>s.id!==b.dataset.del);save();renderKader();}});
