@@ -242,7 +242,7 @@ function parseLineupAndBank(text){
   return {startelf,bank};
 }
 
-function parseColumnEvents(text,seite,playersByNr){
+function parseColumnEvents(text,seite,playersByNr,isPresse){
   const tore=[];
   const karten=[];
   const wechsel=[];
@@ -265,37 +265,25 @@ function parseColumnEvents(text,seite,playersByNr){
     karten.push({seite,minute:parseMinute(cm[1]),nr,rawName:nameFallback,art});
   }
 
-  const lines=String(text||'').split(/\r?\n/);
-  for(let i=0;i<lines.length;i++){
-    const line=lines[i].trim();
-    // Spielbericht-Wechsel: "55. 14 Stolze Embersmann 18" (ggf. nächste Zeile)
-    let m=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)(?:\s+(\d{1,2}))?$/);
-    if(m){
-      const nextNr=(lines[i+1]||'').trim().match(/^(\d{1,2})$/)?.[1]||'';
-      const rausNr=m[5]||nextNr;
-      const reinEntry=playersByNr.get(m[2]);
-      const rausEntry=playersByNr.get(rausNr);
-      wechsel.push({
-        seite,
-        minute:parseMinute(m[1]),
-        reinNr:m[2],
-        reinName:reinEntry?.rawName||m[3],
-        rausNr,
-        rausName:rausEntry?.rawName||m[4]
-      });
-      continue;
-    }
-    // Pressebericht-Wechsel in Spielerzeile: "28 (TW) Lange, Kay 60. 1"
-    m=line.match(/^(\d{1,2})\s*(?:\((?:ETW|TW|C)\)\s*)?([A-ZÄÖÜ][^0-9]+?)\s+(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})$/);
-    if(m){
-      const pNr=m[1],min=parseMinute(m[3]),otherNr=m[4];
-      const pEntry=playersByNr.get(pNr);
-      const oEntry=playersByNr.get(otherNr);
-      // Wenn pNr in Ersatzbank -> Einwechslung, sonst Auswechslung
-      if(pEntry?.isBank){
-        wechsel.push({seite,minute:min,reinNr:pNr,reinName:pEntry.rawName,rausNr:otherNr,rausName:oEntry?.rawName||otherNr});
-      }else{
-        wechsel.push({seite,minute:min,reinNr:otherNr,reinName:oEntry?.rawName||otherNr,rausNr:pNr,rausName:pEntry?.rawName||m[2].trim()});
+  // Wechsel nur aus dem Spielbericht (nicht aus dem Pressebericht)
+  if(!isPresse){
+    const lines=String(text||'').split(/\r?\n/);
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i].trim();
+      const m=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)(?:\s+(\d{1,2}))?$/);
+      if(m){
+        const nextNr=(lines[i+1]||'').trim().match(/^(\d{1,2})$/)?.[1]||'';
+        const rausNr=m[5]||nextNr;
+        const reinEntry=playersByNr.get(m[2]);
+        const rausEntry=playersByNr.get(rausNr);
+        wechsel.push({
+          seite,
+          minute:parseMinute(m[1]),
+          reinNr:m[2],
+          reinName:reinEntry?.rawName||m[3],
+          rausNr,
+          rausName:rausEntry?.rawName||m[4]
+        });
       }
     }
   }
@@ -333,8 +321,8 @@ function parseSingleDfbPdf(cols,filename){
   gRoster.startelf.forEach(p=>gMap.set(String(p.nr),{...p,isBank:false}));
   gRoster.bank.forEach(p=>gMap.set(String(p.nr),{...p,isBank:true}));
 
-  const evH=parseColumnEvents(cols.left,'H',hMap);
-  const evG=parseColumnEvents(cols.right,'G',gMap);
+  const evH=parseColumnEvents(cols.left,'H',hMap,isPresse);
+  const evG=parseColumnEvents(cols.right,'G',gMap,isPresse);
 
   return {
     type:isPresse?'presse':'spiel',
@@ -357,47 +345,34 @@ function parseSingleDfbPdf(cols,filename){
   };
 }
 
+// Aufstellung, Wechsel, Trainer NUR aus dem Spielbericht; Torschützen & Karten NUR aus dem Pressebericht
 function mergeDfbPdfs(items){
   const spiel=items.find(x=>x.type==='spiel')||items[0];
   const presse=items.find(x=>x.type==='presse');
-  const base=presse||spiel;
 
-  const mergeSide=(key)=>{
-    const sSide=spiel?.[key]||{startelf:[],bank:[],wechsel:[]};
-    const pSide=presse?.[key]||{startelf:[],bank:[],wechsel:[]};
-    const startelf=(sSide.startelf.length>=11?sSide.startelf:pSide.startelf).map(sp=>{
-      const pMatch=pSide.startelf.find(x=>String(x.nr)===String(sp.nr));
-      const fullName=sp.rawName.includes('...')&&pMatch&&!pMatch.rawName.includes('...')?pMatch.rawName:sp.rawName;
-      return {...sp,rawName:fullName};
-    });
-    const bank=(sSide.bank.length?sSide.bank:pSide.bank).map(sp=>{
-      const pMatch=pSide.bank.find(x=>String(x.nr)===String(sp.nr));
-      const fullName=sp.rawName.includes('...')&&pMatch&&!pMatch.rawName.includes('...')?pMatch.rawName:sp.rawName;
-      return {...sp,rawName:fullName};
-    });
-    const wechsel=sSide.wechsel.length?sSide.wechsel:pSide.wechsel;
-    return {startelf,bank,wechsel};
-  };
+  const emptySide={startelf:[],bank:[],wechsel:[]};
+  const hSpiel=spiel?.H||emptySide;
+  const gSpiel=spiel?.G||emptySide;
 
   return {
-    heimName:spiel?.heimName||base.heimName,
-    gastName:spiel?.gastName||base.gastName,
-    datum:spiel?.datum||base.datum,
-    zeit:spiel?.zeit||base.zeit,
-    saison:base.saison||spiel?.saison||'',
-    liga:spiel?.liga||base.liga||'',
-    schiedsrichter:spiel?.schiedsrichter||base.schiedsrichter||'',
+    heimName:spiel?.heimName||presse?.heimName||'Heim',
+    gastName:spiel?.gastName||presse?.gastName||'Gast',
+    datum:spiel?.datum||presse?.datum||new Date().toISOString().slice(0,10),
+    zeit:spiel?.zeit||presse?.zeit||'15:00',
+    saison:spiel?.saison||presse?.saison||'',
+    liga:spiel?.liga||presse?.liga||'',
+    schiedsrichter:spiel?.schiedsrichter||presse?.schiedsrichter||'',
     assistent1:'',assistent2:'',
-    zuschauer:base.zuschauer||spiel?.zuschauer||'',
-    toreHeim:base.toreHeim||spiel?.toreHeim||0,
-    toreGast:base.toreGast||spiel?.toreGast||0,
+    zuschauer:presse?.zuschauer||spiel?.zuschauer||'',
+    toreHeim:presse?.toreHeim??spiel?.toreHeim??0,
+    toreGast:presse?.toreGast??spiel?.toreGast??0,
     dauer:90,
-    trainerH:spiel?.trainerH||base.trainerH||'',
-    trainerG:spiel?.trainerG||base.trainerG||'',
-    H:mergeSide('H'),
-    G:mergeSide('G'),
-    tore:presse?.tore.length?presse.tore:(spiel?.tore||[]),
-    karten:presse?.karten.length?presse.karten:(spiel?.karten||[])
+    trainerH:hSpiel.trainer||spiel?.trainerH||'',
+    trainerG:gSpiel.trainer||spiel?.trainerG||'',
+    H:{startelf:hSpiel.startelf||[],bank:hSpiel.bank||[],wechsel:hSpiel.wechsel||[]},
+    G:{startelf:gSpiel.startelf||[],bank:gSpiel.bank||[],wechsel:gSpiel.wechsel||[]},
+    tore:presse?.tore||[],
+    karten:presse?.karten||[]
   };
 }
 
@@ -626,7 +601,7 @@ function renderSpiele(){
   const liste=db.spiele.filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam)).sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
 
   const pdfCard=`<div class="card"><b>DFBnet PDFs (Spielbericht + Pressebericht)</b>
-    <div class="m field">Beide PDFs zusammen auswählen (links = Heim, rechts = Gast).</div>
+    <div class="m field">Aufstellung, Wechsel & Trainer aus Spielbericht · Tore & Karten aus Pressebericht.</div>
     <input class="field" type="file" id="pdfFiles" accept=".pdf,application/pdf" multiple>
     ${pdfStatus?`<div class="m field">${esc(pdfStatus)}</div>`:''}
     ${pdfMerged?`<div class="box field">
