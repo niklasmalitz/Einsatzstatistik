@@ -80,6 +80,7 @@ function normalizeGame(g){
   if(g.liga===undefined)g.liga='';
   if(g.trainerEigen===undefined)g.trainerEigen='';
   if(g.trainerGegner===undefined)g.trainerGegner='';
+  if(!Array.isArray(g.ersatzbank))g.ersatzbank=[];
   if(!Array.isArray(g.startelfNummern))g.startelfNummern=[];
   g.startelf=(g.startelf||[]).map((p,idx)=>{
     if(typeof p==='string')return {spieler:p,nr:g.startelfNummern[idx]??''};
@@ -95,10 +96,11 @@ function normalizeGame(g){
     seite:k.seite||'eigen',spieler:k.spieler||null,spielerName:k.spielerName||'',nr:k.nr??'',art:k.art||'gelb',minute:+k.minute||0
   }));
   if(!g.gegnerDaten||typeof g.gegnerDaten!=='object'){
-    g.gegnerDaten={spieler:[],startelf:[],wechsel:[]};
+    g.gegnerDaten={spieler:[],startelf:[],ersatzbank:[],wechsel:[]};
   }else{
     g.gegnerDaten.spieler=g.gegnerDaten.spieler||[];
     g.gegnerDaten.startelf=g.gegnerDaten.startelf||[];
+    g.gegnerDaten.ersatzbank=g.gegnerDaten.ersatzbank||[];
     g.gegnerDaten.wechsel=g.gegnerDaten.wechsel||[];
   }
 }
@@ -155,7 +157,7 @@ function parseMinute(val){
   return (+m[1]||0)+(+m[2]||0);
 }
 function parseDfbName(raw){
-  const s=String(raw||'').trim();
+  const s=String(raw||'').replace(/\((?:ETW|TW|C)\)/gi,'').trim();
   if(!s)return {vorname:'',nachname:'',voll:''};
   if(s.includes(',')){
     const [nn,vn]=s.split(',').map(x=>x.trim());
@@ -176,7 +178,7 @@ function findOrCreateKaderSpieler(rawName,autoAdd,dob=''){
   let hit=db.spieler.find(s=>voll(s).toLowerCase()===norm);
   if(hit){if(dob&&!hit.geburtsdatum)hit.geburtsdatum=dob;return hit.id;}
   if(normLast){
-    hit=db.spieler.find(s=>s.nachname.toLowerCase()===normLast&&(!p.vorname||s.vorname.toLowerCase().startsWith(p.vorname.toLowerCase())));
+    hit=db.spieler.find(s=>s.nachname.toLowerCase()===normLast&&(!p.vorname||s.vorname.toLowerCase().startsWith(p.vorname.replace(/\.+$/,'').toLowerCase())));
     if(hit){if(dob&&!hit.geburtsdatum)hit.geburtsdatum=dob;return hit.id;}
   }
   if(!autoAdd)return null;
@@ -221,17 +223,26 @@ async function extractPdfColumns(file){
   return {full:fullPages.join('\n\n'),left:leftPages.join('\n\n'),right:rightPages.join('\n\n')};
 }
 
-function parseLineupBlock(text){
-  const players=[];
-  const re=/\b(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]+)?,\s*[A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]+)?)\b(?:\s+(?:TW|ETW|C))?(?:\s+(\d{2}\.\d{2}\.\d{4}))?/g;
-  let m;
-  while((m=re.exec(text))!==null){
-    players.push({nr:m[1],rawName:m[2].trim(),dob:m[3]?toIsoDate(m[3]):''});
+function parseLineupAndBank(text){
+  const startelf=[];
+  const bank=[];
+  let inBank=false;
+  const lines=String(text||'').split(/\r?\n/);
+  for(const rawLine of lines){
+    const line=rawLine.trim();
+    if(/ersatzspieler|auswechselspieler/i.test(line)){inBank=true;continue;}
+    if(/auswechslungen|karten|torfolge|schiedsrichter/i.test(line)&&inBank)break;
+    const m=line.match(/\b(\d{1,2})\s*(?:\((?:ETW|TW|C)\)\s*)?([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)?,\s*[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]*(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]*)?)\b(?:\s+(?:TW|ETW|C))?(?:\s+(\d{2}\.\d{2}\.\d{4}))?/);
+    if(m){
+      const entry={nr:m[1],rawName:m[2].trim(),dob:m[3]?toIsoDate(m[3]):''};
+      if(inBank){if(bank.length<12)bank.push(entry);}
+      else{if(startelf.length<11)startelf.push(entry);else if(bank.length<12)bank.push(entry);}
+    }
   }
-  return players;
+  return {startelf,bank};
 }
 
-function parseColumnEvents(text,seite){
+function parseColumnEvents(text,seite,playersByNr){
   const tore=[];
   const karten=[];
   const wechsel=[];
@@ -239,7 +250,9 @@ function parseColumnEvents(text,seite){
   const goalRe=/\b(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([^\n]+?)\s+Tor(?:\s+(\d+:\d+))?/gi;
   let gm;
   while((gm=goalRe.exec(text))!==null){
-    tore.push({seite,minute:parseMinute(gm[1]),nr:gm[2],rawName:gm[3].trim()});
+    const nr=gm[2];
+    const nameFallback=playersByNr.get(nr)?.rawName||gm[3].trim();
+    tore.push({seite,minute:parseMinute(gm[1]),nr,rawName:nameFallback});
   }
 
   const cardRe=/\b(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([^\n]+?)\s+(Gelb-Rot|Gelb\/Rot|Gelb|Rot)\b/gi;
@@ -247,23 +260,43 @@ function parseColumnEvents(text,seite){
   while((cm=cardRe.exec(text))!==null){
     const artRaw=cm[4].toLowerCase();
     const art=artRaw.includes('gelb')&&(artRaw.includes('rot')||artRaw.includes('/'))?'gelb-rot':artRaw.includes('rot')?'rot':'gelb';
-    karten.push({seite,minute:parseMinute(cm[1]),nr:cm[2],rawName:cm[3].trim(),art});
+    const nr=cm[2];
+    const nameFallback=playersByNr.get(nr)?.rawName||cm[3].trim();
+    karten.push({seite,minute:parseMinute(cm[1]),nr,rawName:nameFallback,art});
   }
 
-  // Pressebericht-Zeilen: "55. 14 Stolze, Elias 18 Embersmann, Marcus" oder Spielbericht-Zeilen
   const lines=String(text||'').split(/\r?\n/);
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
-    const m=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][^\d]+?)\s+(\d{1,2})\s+([A-ZÄÖÜ][^\n]+)$/);
+    // Spielbericht-Wechsel: "55. 14 Stolze Embersmann 18" (ggf. nächste Zeile)
+    let m=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)(?:\s+(\d{1,2}))?$/);
     if(m){
+      const nextNr=(lines[i+1]||'').trim().match(/^(\d{1,2})$/)?.[1]||'';
+      const rausNr=m[5]||nextNr;
+      const reinEntry=playersByNr.get(m[2]);
+      const rausEntry=playersByNr.get(rausNr);
       wechsel.push({
         seite,
         minute:parseMinute(m[1]),
         reinNr:m[2],
-        reinName:m[3].trim(),
-        rausNr:m[4],
-        rausName:m[5].trim()
+        reinName:reinEntry?.rawName||m[3],
+        rausNr,
+        rausName:rausEntry?.rawName||m[4]
       });
+      continue;
+    }
+    // Pressebericht-Wechsel in Spielerzeile: "28 (TW) Lange, Kay 60. 1"
+    m=line.match(/^(\d{1,2})\s*(?:\((?:ETW|TW|C)\)\s*)?([A-ZÄÖÜ][^0-9]+?)\s+(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})$/);
+    if(m){
+      const pNr=m[1],min=parseMinute(m[3]),otherNr=m[4];
+      const pEntry=playersByNr.get(pNr);
+      const oEntry=playersByNr.get(otherNr);
+      // Wenn pNr in Ersatzbank -> Einwechslung, sonst Auswechslung
+      if(pEntry?.isBank){
+        wechsel.push({seite,minute:min,reinNr:pNr,reinName:pEntry.rawName,rausNr:otherNr,rausName:oEntry?.rawName||otherNr});
+      }else{
+        wechsel.push({seite,minute:min,reinNr:otherNr,reinName:oEntry?.rawName||otherNr,rausNr:pNr,rausName:pEntry?.rawName||m[2].trim()});
+      }
     }
   }
   return {tore,karten,wechsel};
@@ -272,14 +305,11 @@ function parseColumnEvents(text,seite){
 function parseSingleDfbPdf(cols,filename){
   const clean=cols.full.replace(/\r/g,'');
   const isPresse=/Pressebericht|Spielstand|Tor\s+Spielstand/i.test(clean)||/pressebericht/i.test(filename);
-  const heimMatch=clean.match(/Heim(?:mannschaft)?[:\s]+([^\n|]+)/i);
-  const gastMatch=clean.match(/Gast(?:mannschaft)?[:\s]+([^\n|]+)/i);
-  let heimName=heimMatch?heimMatch[1].trim():'';
-  let gastName=gastMatch?gastMatch[1].trim():'';
-  if(!heimName||!gastName){
-    const m=clean.match(/([A-ZÄÖÜ][^\n]{2,40}?)\s+Trainer\/in[:\s]+([^\n]+).*?([A-ZÄÖÜ][^\n]{2,40}?)\s+Trainer\/in[:\s]+([^\n]+)/s);
-    if(m){heimName=heimName||m[1].trim();gastName=gastName||m[3].trim();}
-  }
+  const heimMatch=clean.match(/Heim(?:\s*:\s*|\s+)([A-ZÄÖÜ][^\n|]+)/i);
+  const gastMatch=clean.match(/Gast(?:\s*:\s*|\s+)([A-ZÄÖÜ][^\n|]+)/i);
+  let heimName=heimMatch?heimMatch[1].replace(/\s*\|\|.*$/,'').trim():'';
+  let gastName=gastMatch?gastMatch[1].replace(/\s*\|\|.*$/,'').trim():'';
+
   const dateMatch=clean.match(/\b(\d{2}\.\d{2}\.\d{4})\b/);
   const datum=dateMatch?toIsoDate(dateMatch[1]):new Date().toISOString().slice(0,10);
   const timeMatch=clean.match(/\b(\d{1,2}:\d{2})\b/);
@@ -292,11 +322,19 @@ function parseSingleDfbPdf(cols,filename){
   const trH=cols.left.match(/Trainer(?:\/in)?[:\s]+([^\n|]+)/i);
   const trG=cols.right.match(/Trainer(?:\/in)?[:\s]+([^\n|]+)/i);
 
-  const hPlayers=parseLineupBlock(cols.left);
-  const gPlayers=parseLineupBlock(cols.right);
+  const hRoster=parseLineupAndBank(cols.left);
+  const gRoster=parseLineupAndBank(cols.right);
 
-  const evH=parseColumnEvents(cols.left,'H');
-  const evG=parseColumnEvents(cols.right,'G');
+  const hMap=new Map();
+  hRoster.startelf.forEach(p=>hMap.set(String(p.nr),{...p,isBank:false}));
+  hRoster.bank.forEach(p=>hMap.set(String(p.nr),{...p,isBank:true}));
+
+  const gMap=new Map();
+  gRoster.startelf.forEach(p=>gMap.set(String(p.nr),{...p,isBank:false}));
+  gRoster.bank.forEach(p=>gMap.set(String(p.nr),{...p,isBank:true}));
+
+  const evH=parseColumnEvents(cols.left,'H',hMap);
+  const evG=parseColumnEvents(cols.right,'G',gMap);
 
   return {
     type:isPresse?'presse':'spiel',
@@ -312,8 +350,8 @@ function parseSingleDfbPdf(cols,filename){
     toreGast:endMatch?+endMatch[2]:0,
     trainerH:trH?trH[1].trim():'',
     trainerG:trG?trG[1].trim():'',
-    H:{startelf:hPlayers.slice(0,11),bank:hPlayers.slice(11),wechsel:evH.wechsel},
-    G:{startelf:gPlayers.slice(0,11),bank:gPlayers.slice(11),wechsel:evG.wechsel},
+    H:{startelf:hRoster.startelf,bank:hRoster.bank,wechsel:evH.wechsel},
+    G:{startelf:gRoster.startelf,bank:gRoster.bank,wechsel:evG.wechsel},
     tore:[...evH.tore,...evG.tore],
     karten:[...evH.karten,...evG.karten]
   };
@@ -323,13 +361,27 @@ function mergeDfbPdfs(items){
   const spiel=items.find(x=>x.type==='spiel')||items[0];
   const presse=items.find(x=>x.type==='presse');
   const base=presse||spiel;
-  const hStart=spiel?.H.startelf.length>=11?spiel.H.startelf:base.H.startelf;
-  const gStart=spiel?.G.startelf.length>=11?spiel.G.startelf:base.G.startelf;
-  const hWechsel=presse?.H.wechsel.length?presse.H.wechsel:(spiel?.H.wechsel||[]);
-  const gWechsel=presse?.G.wechsel.length?presse.G.wechsel:(spiel?.G.wechsel||[]);
+
+  const mergeSide=(key)=>{
+    const sSide=spiel?.[key]||{startelf:[],bank:[],wechsel:[]};
+    const pSide=presse?.[key]||{startelf:[],bank:[],wechsel:[]};
+    const startelf=(sSide.startelf.length>=11?sSide.startelf:pSide.startelf).map(sp=>{
+      const pMatch=pSide.startelf.find(x=>String(x.nr)===String(sp.nr));
+      const fullName=sp.rawName.includes('...')&&pMatch&&!pMatch.rawName.includes('...')?pMatch.rawName:sp.rawName;
+      return {...sp,rawName:fullName};
+    });
+    const bank=(sSide.bank.length?sSide.bank:pSide.bank).map(sp=>{
+      const pMatch=pSide.bank.find(x=>String(x.nr)===String(sp.nr));
+      const fullName=sp.rawName.includes('...')&&pMatch&&!pMatch.rawName.includes('...')?pMatch.rawName:sp.rawName;
+      return {...sp,rawName:fullName};
+    });
+    const wechsel=sSide.wechsel.length?sSide.wechsel:pSide.wechsel;
+    return {startelf,bank,wechsel};
+  };
+
   return {
-    heimName:base.heimName||spiel.heimName,
-    gastName:base.gastName||spiel.gastName,
+    heimName:spiel?.heimName||base.heimName,
+    gastName:spiel?.gastName||base.gastName,
     datum:spiel?.datum||base.datum,
     zeit:spiel?.zeit||base.zeit,
     saison:base.saison||spiel?.saison||'',
@@ -342,8 +394,8 @@ function mergeDfbPdfs(items){
     dauer:90,
     trainerH:spiel?.trainerH||base.trainerH||'',
     trainerG:spiel?.trainerG||base.trainerG||'',
-    H:{startelf:hStart,bank:spiel?.H.bank||[],wechsel:hWechsel},
-    G:{startelf:gStart,bank:spiel?.G.bank||[],wechsel:gWechsel},
+    H:mergeSide('H'),
+    G:mergeSide('G'),
     tore:presse?.tore.length?presse.tore:(spiel?.tore||[]),
     karten:presse?.karten.length?presse.karten:(spiel?.karten||[])
   };
@@ -357,6 +409,9 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
   const gegnerSide=merged[gegnerKey];
 
   const startelf=eigenSide.startelf
+    .map(p=>({spieler:findOrCreateKaderSpieler(p.rawName,autoAdd,p.dob),nr:p.nr}))
+    .filter(x=>x.spieler);
+  const ersatzbank=eigenSide.bank
     .map(p=>({spieler:findOrCreateKaderSpieler(p.rawName,autoAdd,p.dob),nr:p.nr}))
     .filter(x=>x.spieler);
 
@@ -373,9 +428,8 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
     return id;
   };
   const gStartelf=gegnerSide.startelf.map(p=>({spieler:ensureGegner(p.rawName,p.nr,p.dob),nr:p.nr})).filter(x=>x.spieler);
-  gegnerSide.bank.forEach(p=>ensureGegner(p.rawName,p.nr,p.dob));
+  const gBank=gegnerSide.bank.map(p=>({spieler:ensureGegner(p.rawName,p.nr,p.dob),nr:p.nr})).filter(x=>x.spieler);
 
-  // Eigene Wechsel (aus eigener PDF-Spalte)
   const wechsel=(eigenSide.wechsel||[]).map(w=>({
     raus:findOrCreateKaderSpieler(w.rausName,autoAdd),
     rausNr:w.rausNr,
@@ -384,7 +438,6 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
     minute:w.minute
   })).filter(w=>w.raus&&w.rein);
 
-  // Gegner-Wechsel (aus Gegner-PDF-Spalte, nicht im Kader)
   const gWechsel=(gegnerSide.wechsel||[]).map(w=>({
     raus:ensureGegner(w.rausName,w.rausNr),
     rausNr:w.rausNr,
@@ -393,24 +446,30 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
     minute:w.minute
   })).filter(w=>w.raus&&w.rein);
 
-  // Tore strikt nach PDF-Spalte (H = Heim, G = Gast)
   const tore=(merged.tore||[]).map(t=>{
     if(t.seite===eigenKey){
-      const id=findOrCreateKaderSpieler(t.rawName,autoAdd);
-      return {seite:'eigen',spieler:id,spielerName:t.rawName,nr:t.nr,minute:t.minute};
+      const rosterMatch=[...eigenSide.startelf,...eigenSide.bank].find(x=>String(x.nr)===String(t.nr));
+      const fullName=rosterMatch?.rawName||t.rawName;
+      const id=findOrCreateKaderSpieler(fullName,autoAdd);
+      return {seite:'eigen',spieler:id,spielerName:fullName,nr:t.nr,minute:t.minute};
     }
-    ensureGegner(t.rawName,t.nr);
-    return {seite:'gegner',spieler:null,spielerName:t.rawName,nr:t.nr,minute:t.minute};
+    const rosterMatch=[...gegnerSide.startelf,...gegnerSide.bank].find(x=>String(x.nr)===String(t.nr));
+    const fullName=rosterMatch?.rawName||t.rawName;
+    ensureGegner(fullName,t.nr);
+    return {seite:'gegner',spieler:null,spielerName:fullName,nr:t.nr,minute:t.minute};
   });
 
-  // Karten strikt nach PDF-Spalte (H = Heim, G = Gast)
   const karten=(merged.karten||[]).map(k=>{
     if(k.seite===eigenKey){
-      const id=findOrCreateKaderSpieler(k.rawName,autoAdd);
-      return {seite:'eigen',spieler:id,spielerName:k.rawName,nr:k.nr,art:k.art,minute:k.minute};
+      const rosterMatch=[...eigenSide.startelf,...eigenSide.bank].find(x=>String(x.nr)===String(k.nr));
+      const fullName=rosterMatch?.rawName||k.rawName;
+      const id=findOrCreateKaderSpieler(fullName,autoAdd);
+      return {seite:'eigen',spieler:id,spielerName:fullName,nr:k.nr,art:k.art,minute:k.minute};
     }
-    ensureGegner(k.rawName,k.nr);
-    return {seite:'gegner',spieler:null,spielerName:k.rawName,nr:k.nr,art:k.art,minute:k.minute};
+    const rosterMatch=[...gegnerSide.startelf,...gegnerSide.bank].find(x=>String(x.nr)===String(k.nr));
+    const fullName=rosterMatch?.rawName||k.rawName;
+    ensureGegner(fullName,k.nr);
+    return {seite:'gegner',spieler:null,spielerName:fullName,nr:k.nr,art:k.art,minute:k.minute};
   });
 
   const game={
@@ -432,11 +491,12 @@ function buildGameFromMergedPdf(merged,seite,teamId,autoAdd){
     toreEigen:isHeim?merged.toreHeim:merged.toreGast,
     toreGegner:isHeim?merged.toreGast:merged.toreHeim,
     startelf,
+    ersatzbank,
     wechsel,
     tore,
     karten,
     dauer:merged.dauer,
-    gegnerDaten:{spieler:gSpieler,startelf:gStartelf,wechsel:gWechsel}
+    gegnerDaten:{spieler:gSpieler,startelf:gStartelf,ersatzbank:gBank,wechsel:gWechsel}
   };
   normalizeGame(game);
   return game;
@@ -501,7 +561,7 @@ function buildGameFromDfbCsv(parsed,seite,teamId,autoAdd){
   const karten=[];
   eigenSide.karten.forEach(k=>{const id=findOrCreateKaderSpieler(k.spieler,autoAdd);if(id)karten.push({seite:'eigen',spieler:id,spielerName:name(id),nr:k.nr,art:k.art,minute:k.minute});});
   gegnerSide.karten.forEach(k=>{const p=parseDfbName(k.spieler);karten.push({seite:'gegner',spieler:null,spielerName:p.voll,nr:k.nr,art:k.art,minute:k.minute});});
-  const game={id:uid(),team:teamId,kategorie:parsed.kategorie,ort:isHeim?'heim':'auswaerts',gegner:isHeim?parsed.gastName:parsed.heimName,trainerEigen:eigenSide.trainer,trainerGegner:gegnerSide.trainer,datum:parsed.datum,zeit:parsed.zeit,saison:parsed.saison,liga:parsed.liga,schiedsrichter:parsed.schiedsrichter,assistent1:parsed.assistent1,assistent2:parsed.assistent2,zuschauer:'',toreEigen:isHeim?parsed.toreHeim:parsed.toreGast,toreGegner:isHeim?parsed.toreGast:parsed.toreHeim,startelf,wechsel,tore:[],karten,dauer:parsed.dauer,gegnerDaten:{spieler:gSpieler,startelf:gStartelf,wechsel:gWechsel}};
+  const game={id:uid(),team:teamId,kategorie:parsed.kategorie,ort:isHeim?'heim':'auswaerts',gegner:isHeim?parsed.gastName:parsed.heimName,trainerEigen:eigenSide.trainer,trainerGegner:gegnerSide.trainer,datum:parsed.datum,zeit:parsed.zeit,saison:parsed.saison,liga:parsed.liga,schiedsrichter:parsed.schiedsrichter,assistent1:parsed.assistent1,assistent2:parsed.assistent2,zuschauer:'',toreEigen:isHeim?parsed.toreHeim:parsed.toreGast,toreGegner:isHeim?parsed.toreGast:parsed.toreHeim,startelf,ersatzbank:[],wechsel,tore:[],karten,dauer:parsed.dauer,gegnerDaten:{spieler:gSpieler,startelf:gStartelf,ersatzbank:[],wechsel:gWechsel}};
   normalizeGame(game);return game;
 }
 
@@ -535,7 +595,7 @@ function parseFupaText(text,urlMeta,eigenTeamId,autoAdd){
   if(draft.gast&&draft.gast.toLowerCase().includes(eigenName.split(' ')[0]))ort='auswaerts';
   const toreMapped=draft.tore.map(t=>{if(t.seite==='gegner')return{seite:'gegner',spieler:null,spielerName:t.name,nr:'',minute:t.minute};const id=findOrCreateKaderSpieler(t.name,autoAdd);if(!id)draft.unbekannte.push(t.name);return{seite:'eigen',spieler:id,spielerName:t.name,nr:'',minute:t.minute};});
   const kartenMapped=draft.karten.map(k=>{if(k.seite==='gegner')return{seite:'gegner',spieler:null,spielerName:k.name,nr:'',art:k.art,minute:k.minute};const id=findOrCreateKaderSpieler(k.name,autoAdd);if(!id)draft.unbekannte.push(k.name);return{seite:'eigen',spieler:id,spielerName:k.name,nr:'',art:k.art,minute:k.minute};});
-  draft.spiel={id:uid(),team:eigenTeamId,kategorie:'Punktspiel',ort,gegner:ort==='heim'?(draft.gast||'Gegner'):(draft.heim||'Gegner'),trainerEigen:'',trainerGegner:'',datum:draft.datum||new Date().toISOString().slice(0,10),zeit:draft.zeit,saison:draft.saison,liga:draft.liga,schiedsrichter:'',assistent1:'',assistent2:'',zuschauer:'',toreEigen:ort==='heim'?(draft.toreHeim??0):(draft.toreGast??0),toreGegner:ort==='heim'?(draft.toreGast??0):(draft.toreHeim??0),startelf:[],wechsel:[],tore:toreMapped,karten:kartenMapped,dauer:90,gegnerDaten:{spieler:[],startelf:[],wechsel:[]}};
+  draft.spiel={id:uid(),team:eigenTeamId,kategorie:'Punktspiel',ort,gegner:ort==='heim'?(draft.gast||'Gegner'):(draft.heim||'Gegner'),trainerEigen:'',trainerGegner:'',datum:draft.datum||new Date().toISOString().slice(0,10),zeit:draft.zeit,saison:draft.saison,liga:draft.liga,schiedsrichter:'',assistent1:'',assistent2:'',zuschauer:'',toreEigen:ort==='heim'?(draft.toreHeim??0):(draft.toreGast??0),toreGegner:ort==='heim'?(draft.toreGast??0):(draft.toreHeim??0),startelf:[],ersatzbank:[],wechsel:[],tore:toreMapped,karten:kartenMapped,dauer:90,gegnerDaten:{spieler:[],startelf:[],ersatzbank:[],wechsel:[]}};
   return draft;
 }
 
@@ -571,7 +631,7 @@ function renderSpiele(){
     ${pdfStatus?`<div class="m field">${esc(pdfStatus)}</div>`:''}
     ${pdfMerged?`<div class="box field">
       <div><b>${esc(pdfMerged.heimName)} – ${esc(pdfMerged.gastName)}</b> (${pdfMerged.toreHeim}:${pdfMerged.toreGast})</div>
-      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Heim-Start: ${pdfMerged.H.startelf.length} · Gast-Start: ${pdfMerged.G.startelf.length} · Wechsel H/G: ${pdfMerged.H.wechsel.length}/${pdfMerged.G.wechsel.length}</div>
+      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Heim: ${pdfMerged.H.startelf.length} Start / ${pdfMerged.H.bank.length} Bank · Gast: ${pdfMerged.G.startelf.length} Start / ${pdfMerged.G.bank.length} Bank</div>
       <div class="field"><label>Welche Seite ist deine Mannschaft?</label>
         <select id="pdfSeite">
           <option value="H" ${pdfSeite==='H'?'selected':''}>Heim (${esc(pdfMerged.heimName)})</option>
@@ -687,7 +747,7 @@ function renderSpiele(){
 
     $('#ns').onclick=()=>{
       const gegner=$('#gg').value.trim();if(!gegner)return alert('Bitte Gegner eintragen');
-      const spiel={id:uid(),team:$('#mt').value,kategorie:$('#ka').value,ort:$('#or').value,gegner,trainerEigen:$('#te').value.trim(),trainerGegner:$('#tg').value.trim(),datum:$('#dt').value,zeit:$('#zt').value||'15:00',saison:$('#ss').value.trim(),liga:$('#li').value.trim(),schiedsrichter:$('#sr').value.trim(),assistent1:$('#as1').value.trim(),assistent2:$('#as2').value.trim(),zuschauer:$('#zu').value,toreEigen:0,toreGegner:0,startelf:[],wechsel:[],tore:[],karten:[],dauer:90,gegnerDaten:{spieler:[],startelf:[],wechsel:[]}};
+      const spiel={id:uid(),team:$('#mt').value,kategorie:$('#ka').value,ort:$('#or').value,gegner,trainerEigen:$('#te').value.trim(),trainerGegner:$('#tg').value.trim(),datum:$('#dt').value,zeit:$('#zt').value||'15:00',saison:$('#ss').value.trim(),liga:$('#li').value.trim(),schiedsrichter:$('#sr').value.trim(),assistent1:$('#as1').value.trim(),assistent2:$('#as2').value.trim(),zuschauer:$('#zu').value,toreEigen:0,toreGegner:0,startelf:[],ersatzbank:[],wechsel:[],tore:[],karten:[],dauer:90,gegnerDaten:{spieler:[],startelf:[],ersatzbank:[],wechsel:[]}};
       db.spiele.push(spiel);save();showForm=false;openGame=spiel.id;renderSpiele();
     };
   }
@@ -732,7 +792,10 @@ function renderSpiel(id){
     <div class="m field">Ø-Alter Gegner: ${fmtSchnitt(altersSchnittGegner(g))}</div>
   </div>
   <div class="card"><b>Eigene Startelf (${g.startelf.length} von 11)</b>${g.startelf.map(p=>`<div class="row field"><span class="badge">#${esc(p.nr||'-')}</span><span class="sp">${esc(name(p.spieler))}</span><button class="b s" data-rs="${p.spieler}">x</button></div>`).join('')}
-    <div class="row field"><input id="snr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="sel"><option value="">Spieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.startelf.some(x=>x.spieler===i)))}</select><button class="b" id="sadd">+</button></div></div>
+    <div class="row field"><input id="snr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="sel"><option value="">Spieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.startelf.some(x=>x.spieler===i)))}</select><button class="b" id="sadd">+</button></div>
+    <div class="m field"><b>Ersatzspieler (${g.ersatzbank.length})</b></div>
+    ${g.ersatzbank.map(p=>`<div class="row field"><span class="badge">#${esc(p.nr||'-')}</span><span class="sp">${esc(name(p.spieler))}</span><button class="b s" data-rb="${p.spieler}">x</button></div>`).join('')}
+    <div class="row field"><input id="bnr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="bsel"><option value="">Ersatzspieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.ersatzbank.some(x=>x.spieler===i)))}</select><button class="b" id="badd">+</button></div></div>
   <div class="card"><b>Eigene Wechsel</b>${g.wechsel.slice().sort((x,y)=>x.minute-y.minute).map((w,i)=>`<div class="row m field"><span class="sp">${w.minute}' #${esc(w.rausNr||'-')} ${esc(name(w.raus))} raus, #${esc(w.reinNr||'-')} ${esc(name(w.rein))} rein</span><button class="b s" data-rw="${i}">x</button></div>`).join('')}
     <div class="field"><select id="wr"><option value="">Wer geht raus?</option>${spielerOptionen([...jetzt])}</select></div><div class="field"><select id="wi"><option value="">Wer kommt rein?</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!eingesetzt.has(i)))}</select></div>
     <div class="row field"><input id="wrr" placeholder="Nr. raus" style="width:86px"><input id="wir" placeholder="Nr. rein" style="width:86px"><input id="wm" type="number" placeholder="Min."><button class="b" id="wadd">+</button></div></div>
@@ -741,6 +804,8 @@ function renderSpiel(id){
     <div class="m field">Spieler (${gd.spieler.length}) – Startelf (${gd.startelf.length}/11):</div>
     ${gd.startelf.map(p=>`<div class="row field"><span class="badge">#${esc(p.nr||'-')}</span><span class="sp">${esc(gName(g,p.spieler))}</span><button class="b s" data-rgs="${p.spieler}">x</button></div>`).join('')}
     <div class="row field"><select id="gsel"><option value="">Gegner-Spieler in Startelf</option>${gd.spieler.filter(s=>!gd.startelf.some(x=>x.spieler===s.id)).map(s=>`<option value="${s.id}">#${esc(s.nr||'-')} ${esc(voll(s))}</option>`).join('')}</select><button class="b" id="gsadd">+</button></div>
+    <div class="m field"><b>Gegner-Ersatzspieler (${gd.ersatzbank.length})</b></div>
+    ${gd.ersatzbank.map(p=>`<div class="row field"><span class="badge">#${esc(p.nr||'-')}</span><span class="sp">${esc(gName(g,p.spieler))}</span><button class="b s" data-rgb="${p.spieler}">x</button></div>`).join('')}
     <div class="m field">Gegner-Wechsel:</div>
     ${gd.wechsel.slice().sort((x,y)=>x.minute-y.minute).map((w,i)=>`<div class="row m field"><span class="sp">${w.minute}' #${esc(w.rausNr||'-')} ${esc(gName(g,w.raus))} raus, #${esc(w.reinNr||'-')} ${esc(gName(g,w.rein))} rein</span><button class="b s" data-rgw="${i}">x</button></div>`).join('')}
     <div class="row field"><select id="gwr"><option value="">Raus</option>${[...gJetzt].map(id=>`<option value="${id}">${esc(gName(g,id))}</option>`).join('')}</select><select id="gwi"><option value="">Rein</option>${gd.spieler.filter(s=>!gEingesetzt.has(s.id)).map(s=>`<option value="${s.id}">${esc(voll(s))}</option>`).join('')}</select><input id="gwm" type="number" placeholder="Min." style="width:76px"><button class="b" id="gwadd">+</button></div></div>
@@ -761,11 +826,14 @@ function renderSpiel(id){
   $('#du').onchange=e=>{g.dauer=+e.target.value||90;save();};
   $('#sadd').onclick=()=>{const v=$('#sel').value;if(!v)return;if(g.startelf.length>=11)return alert('Die Startelf ist schon voll');g.startelf.push({spieler:v,nr:$('#snr').value.trim()});neu();};
   a.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{g.startelf=g.startelf.filter(p=>p.spieler!==b.dataset.rs);neu();});
+  $('#badd').onclick=()=>{const v=$('#bsel').value;if(!v)return;g.ersatzbank.push({spieler:v,nr:$('#bnr').value.trim()});neu();};
+  a.querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{g.ersatzbank=g.ersatzbank.filter(p=>p.spieler!==b.dataset.rb);neu();});
   $('#wadd').onclick=()=>{const r=$('#wr').value,i=$('#wi').value,m=+$('#wm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const rNr=g.startelf.find(x=>x.spieler===r)?.nr||'';g.wechsel.push({raus:r,rausNr:$('#wrr').value.trim()||rNr,rein:i,reinNr:$('#wir').value.trim(),minute:m});neu();};
   a.querySelectorAll('[data-rw]').forEach(b=>b.onclick=()=>{const sortiert=g.wechsel.slice().sort((x,y)=>x.minute-y.minute);const w=sortiert[+b.dataset.rw];g.wechsel=g.wechsel.filter(x=>x!==w);neu();});
-  $('#gadd').onclick=()=>{const vn=$('#gvn').value.trim(),nn=$('#gnn').value.trim();if(!nn)return alert('Bitte Nachnamen eintragen');const obj={id:'opp_'+uid(),vorname:vn,nachname:nn,nr:$('#gnr').value.trim(),geburtsdatum:$('#ggb').value};gd.spieler.push(obj);if(gd.startelf.length<11)gd.startelf.push({spieler:obj.id,nr:obj.nr});neu();};
+  $('#gadd').onclick=()=>{const vn=$('#gvn').value.trim(),nn=$('#gnn').value.trim();if(!nn)return alert('Bitte Nachnamen eintragen');const obj={id:'opp_'+uid(),vorname:vn,nachname:nn,nr:$('#gnr').value.trim(),geburtsdatum:$('#ggb').value};gd.spieler.push(obj);if(gd.startelf.length<11)gd.startelf.push({spieler:obj.id,nr:obj.nr});else gd.ersatzbank.push({spieler:obj.id,nr:obj.nr});neu();};
   $('#gsadd').onclick=()=>{const v=$('#gsel').value;if(!v)return;if(gd.startelf.length>=11)return alert('Gegner-Startelf ist voll');const s=gd.spieler.find(x=>x.id===v);gd.startelf.push({spieler:v,nr:s?.nr||''});neu();};
   a.querySelectorAll('[data-rgs]').forEach(b=>b.onclick=()=>{gd.startelf=gd.startelf.filter(x=>x.spieler!==b.dataset.rgs);neu();});
+  a.querySelectorAll('[data-rgb]').forEach(b=>b.onclick=()=>{gd.ersatzbank=gd.ersatzbank.filter(x=>x.spieler!==b.dataset.rgb);neu();});
   $('#gwadd').onclick=()=>{const r=$('#gwr').value,i=$('#gwi').value,m=+$('#gwm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const rNr=gd.startelf.find(x=>x.spieler===r)?.nr||'';const iNr=gd.spieler.find(x=>x.id===i)?.nr||'';gd.wechsel.push({raus:r,rausNr:rNr,rein:i,reinNr:iNr,minute:m});neu();};
   a.querySelectorAll('[data-rgw]').forEach(b=>b.onclick=()=>{const sortiert=gd.wechsel.slice().sort((x,y)=>x.minute-y.minute);const w=sortiert[+b.dataset.rgw];gd.wechsel=gd.wechsel.filter(x=>x!==w);neu();});
   $('#tadd2').onclick=()=>{const seite=$('#tside').value,sId=$('#ts').value,tName=$('#tname').value.trim(),m=+$('#tm').value;if(!m||(seite==='eigen'&&!sId&&!tName)||(seite==='gegner'&&!tName&&!sId))return alert('Bitte Spieler und Minute angeben');g.tore.push({seite,spieler:seite==='eigen'?sId:null,spielerName:seite==='gegner'?(tName||name(sId)):tName,nr:$('#tnr').value.trim(),minute:m});neu();};
