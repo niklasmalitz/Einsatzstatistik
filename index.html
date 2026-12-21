@@ -1,3 +1,4 @@
+ (der Pressebericht überschreibt sie nicht mehr), inklusive Fallback über den Spielbericht-Textstrom, falls die Spaltentrennung bei den Trainerzeilen einmal versetzt ist.
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -268,6 +269,24 @@ function extractTrainerFromColumn(text){
   return '';
 }
 
+function extractSpielberichtTrainers(cols){
+  let h=extractTrainerFromColumn(cols.left);
+  let g=extractTrainerFromColumn(cols.right);
+  if(!h||!g){
+    const lines=String(cols.full||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+    for(let i=0;i<lines.length;i++){
+      if(/^Trainer$/i.test(lines[i])){
+        const prev=(lines[i-1]||'').replace(/^\|\s*/,'').trim();
+        const next=(lines[i+1]||'').replace(/^\|\s*/,'').trim();
+        if(!h&&prev&&!/heim|gast|offiziell|verantwortlich|assistent/i.test(prev))h=prev;
+        if(!g&&next&&!/heim|gast|offiziell|verantwortlich|assistent|trainerassistent/i.test(next))g=next;
+        break;
+      }
+    }
+  }
+  return {trainerH:h,trainerG:g};
+}
+
 function parseLineupAndBank(text){
   const startelf=[];
   const bank=[];
@@ -294,7 +313,6 @@ function parseSpielberichtWechsel(text,seite,playersByNr){
   for(let i=0;i<lines.length;i++){
     const line=lines[i];
     const next=lines[i+1]||'';
-    // Format A: "55. 14 Stolze" + "Embersmann 18" oder "80. 3 Gräser" + "4 Ackermann"
     const mStart=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)$/);
     if(mStart){
       const mNext=next.match(/^(?:(\d{1,2})\s+)?([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)(?:\s+(\d{1,2}))?$/);
@@ -315,7 +333,6 @@ function parseSpielberichtWechsel(text,seite,playersByNr){
         continue;
       }
     }
-    // Format B: einzeilig "55. 14 Stolze Embersmann 18"
     const mOne=line.match(/^(\d{1,3}(?:\s*\+\s*\d{1,2})?)\.\s+(\d{1,2})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)\s+(?:(\d{1,2})\s+)?([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)(?:\s+(\d{1,2}))?$/);
     if(mOne){
       const reinNr=mOne[2];
@@ -378,8 +395,7 @@ function parseSingleDfbPdf(cols,filename){
   const endMatch=clean.match(/Endergebnis[:\s]+(\d+)\s*:\s*(\d+)/i);
   const saisonMatch=clean.match(/Saison\s+(\d{2}\/\d{2})/i);
 
-  const trainerH=extractTrainerFromColumn(cols.left);
-  const trainerG=extractTrainerFromColumn(cols.right);
+  const trainers=isPresse?{trainerH:'',trainerG:''}:extractSpielberichtTrainers(cols);
 
   const hRoster=parseLineupAndBank(cols.left);
   const gRoster=parseLineupAndBank(cols.right);
@@ -407,10 +423,10 @@ function parseSingleDfbPdf(cols,filename){
     zuschauer:zuMatch?zuMatch[1]:'',
     toreHeim:endMatch?+endMatch[1]:0,
     toreGast:endMatch?+endMatch[2]:0,
-    trainerH,
-    trainerG,
-    H:{trainer:trainerH,startelf:hRoster.startelf,bank:hRoster.bank,wechsel:evH.wechsel},
-    G:{trainer:trainerG,startelf:gRoster.startelf,bank:gRoster.bank,wechsel:evG.wechsel},
+    trainerH:trainers.trainerH,
+    trainerG:trainers.trainerG,
+    H:{trainer:trainers.trainerH,startelf:hRoster.startelf,bank:hRoster.bank,wechsel:evH.wechsel},
+    G:{trainer:trainers.trainerG,startelf:gRoster.startelf,bank:gRoster.bank,wechsel:evG.wechsel},
     tore:[...evH.tore,...evG.tore],
     karten:[...evH.karten,...evG.karten]
   };
@@ -438,8 +454,8 @@ function mergeDfbPdfs(items){
     toreHeim:presse?.toreHeim??spiel?.toreHeim??0,
     toreGast:presse?.toreGast??spiel?.toreGast??0,
     dauer:90,
-    trainerH:hSpiel.trainer||spiel?.trainerH||'',
-    trainerG:gSpiel.trainer||spiel?.trainerG||'',
+    trainerH:spiel?.trainerH||hSpiel.trainer||'',
+    trainerG:spiel?.trainerG||gSpiel.trainer||'',
     H:{startelf:hSpiel.startelf||[],bank:hSpiel.bank||[],wechsel:hSpiel.wechsel||[]},
     G:{startelf:gSpiel.startelf||[],bank:gSpiel.bank||[],wechsel:gSpiel.wechsel||[]},
     tore:presse?.tore||[],
@@ -683,7 +699,8 @@ function renderSpiele(){
     ${pdfStatus?`<div class="m field">${esc(pdfStatus)}</div>`:''}
     ${pdfMerged?`<div class="box field">
       <div><b>${esc(pdfMerged.heimName)} – ${esc(pdfMerged.gastName)}</b> (${pdfMerged.toreHeim}:${pdfMerged.toreGast})</div>
-      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Heim: ${pdfMerged.H.startelf.length} Start / ${pdfMerged.H.bank.length} Bank / ${pdfMerged.H.wechsel.length} Wechsel · Gast: ${pdfMerged.G.startelf.length} Start / ${pdfMerged.G.bank.length} Bank / ${pdfMerged.G.wechsel.length} Wechsel</div>
+      <div class="m">${esc(pdfMerged.datum)} ${esc(pdfMerged.zeit)} · Trainer: ${esc(pdfMerged.trainerH||'-')} / ${esc(pdfMerged.trainerG||'-')}</div>
+      <div class="m">Heim: ${pdfMerged.H.startelf.length} Start / ${pdfMerged.H.bank.length} Bank / ${pdfMerged.H.wechsel.length} Wechsel · Gast: ${pdfMerged.G.startelf.length} Start / ${pdfMerged.G.bank.length} Bank / ${pdfMerged.G.wechsel.length} Wechsel</div>
       <div class="field"><label>Welche Seite ist deine Mannschaft?</label>
         <select id="pdfSeite">
           <option value="H" ${pdfSeite==='H'?'selected':''}>Heim (${esc(pdfMerged.heimName)})</option>
@@ -951,3 +968,4 @@ show('spiele');
 </script>
 </body>
 </html>
+
