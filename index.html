@@ -1,4 +1,3 @@
- (der Pressebericht überschreibt sie nicht mehr), inklusive Fallback über den Spielbericht-Textstrom, falls die Spaltentrennung bei den Trainerzeilen einmal versetzt ist.
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -249,39 +248,76 @@ async function extractPdfColumns(file){
   return {full:fullPages.join('\n\n'),left:leftPages.join('\n\n'),right:rightPages.join('\n\n')};
 }
 
+function cleanTrainerName(raw){
+  let s=String(raw||'').replace(/^\s*[\|•\-–—]+\s*/,'').replace(/\s*[\|•\-–—]+\s*$/,'').trim();
+  s=s.replace(/\b(Trainerassistent(?:in)?|Trainer(?:\/in)?|Co-?Trainer|Mannschaftsoffizielle(?:r)?|Offizielle(?:r)?|Betreuer(?:in)?|Verantwortlich(?:e)?)\b/gi,' ').replace(/\s+/g,' ').trim();
+  if(!s||/^\d+$/.test(s)||/\d{2}\.\d{2}\.\d{4}/.test(s)||/^(heim|gast|mannschaft|schiedsrichter|ergebnis|spielbericht)$/i.test(s))return '';
+  if(s.includes(',')){
+    const [nn,vn]=s.split(',').map(x=>x.trim());
+    if(nn&&vn)return `${vn} ${nn}`.trim();
+  }
+  return s;
+}
+
 function extractTrainerFromColumn(text){
   const lines=String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
   for(let i=0;i<lines.length;i++){
     const l=lines[i];
-    const mDirect=l.match(/^Trainer(?:\/in)?\s*[:\-]?\s*(.+)$/i);
-    if(mDirect&&mDirect[1].trim()&&!/assistent|verantwortlich|offiziell/i.test(mDirect[1])){
-      return mDirect[1].trim();
+    if(/trainerassistent/i.test(l))continue;
+    const mDirect=l.match(/^Trainer(?:\/in)?\s*[:\-–|]\s*(.+)$/i);
+    if(mDirect){
+      const c=cleanTrainerName(mDirect[1]);
+      if(c)return c;
     }
     if(/^(Trainer|Trainer\/in)$/i.test(l)){
-      if(i>0&&!/heim|gast|mannschaft|offiziell|verantwortlich|assistent|\d{2}\.\d{2}\.\d{4}/i.test(lines[i-1])){
-        return lines[i-1].trim();
-      }
-      if(i+1<lines.length&&!/assistent|verantwortlich|offiziell|nr\.|name/i.test(lines[i+1])){
-        return lines[i+1].trim();
-      }
+      const candNext=cleanTrainerName(lines[i+1]||'');
+      if(candNext)return candNext;
+      const candPrev=cleanTrainerName(lines[i-1]||'');
+      if(candPrev)return candPrev;
     }
   }
   return '';
 }
 
+function splitTwoTrainersLine(line){
+  const clean=String(line||'').replace(/^\s*[\|]+\s*|\s*[\|]+\s*$/g,'').trim();
+  if(!clean)return null;
+  const pipeParts=clean.split(/\s*\|\s*/).map(cleanTrainerName).filter(Boolean);
+  if(pipeParts.length>=2)return [pipeParts[0],pipeParts[1]];
+  const gapParts=clean.split(/\s{2,}|\t+/).map(cleanTrainerName).filter(Boolean);
+  if(gapParts.length>=2)return [gapParts[0],gapParts[1]];
+  // Zwei "Vorname Nachname"-Einträge in einer Zeile (z. B. "Marco Rössel Mike Hußner")
+  const twoNames=clean.match(/^([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)?)\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\-]+)?)$/);
+  if(twoNames){
+    const a=cleanTrainerName(twoNames[1]),b=cleanTrainerName(twoNames[2]);
+    if(a&&b)return [a,b];
+  }
+  return null;
+}
+
 function extractSpielberichtTrainers(cols){
   let h=extractTrainerFromColumn(cols.left);
   let g=extractTrainerFromColumn(cols.right);
-  if(!h||!g){
-    const lines=String(cols.full||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
-    for(let i=0;i<lines.length;i++){
-      if(/^Trainer$/i.test(lines[i])){
-        const prev=(lines[i-1]||'').replace(/^\|\s*/,'').trim();
-        const next=(lines[i+1]||'').replace(/^\|\s*/,'').trim();
-        if(!h&&prev&&!/heim|gast|offiziell|verantwortlich|assistent/i.test(prev))h=prev;
-        if(!g&&next&&!/heim|gast|offiziell|verantwortlich|assistent|trainerassistent/i.test(next))g=next;
-        break;
+
+  const lines=String(cols.full||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  for(let i=0;i<lines.length;i++){
+    const l=lines[i];
+    if(/^Trainer(?:\/in)?$/i.test(l)){
+      const pairNext=splitTwoTrainersLine(lines[i+1]||'');
+      const pairPrev=splitTwoTrainersLine(lines[i-1]||'');
+      if(pairNext){
+        if(!h)h=pairNext[0];
+        if(!g)g=pairNext[1];
+      }else if(pairPrev){
+        if(!h)h=pairPrev[0];
+        if(!g)g=pairPrev[1];
+      }else{
+        const prev=cleanTrainerName(lines[i-1]||'');
+        const next=cleanTrainerName(lines[i+1]||'');
+        if(!h&&prev)h=prev;
+        if(!g&&next)g=next;
       }
+      if(h&&g)break;
     }
   }
   return {trainerH:h,trainerG:g};
@@ -968,4 +1004,3 @@ show('spiele');
 </script>
 </body>
 </html>
-
