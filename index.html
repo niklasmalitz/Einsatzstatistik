@@ -107,6 +107,13 @@ details.card>summary b{font-size:16px}
 .msbox{position:absolute;z-index:5;left:0;right:0;top:100%;margin-top:4px;background:#fff;border:1px solid #c9d3dc;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:6px 10px;max-height:260px;overflow:auto;min-width:200px}
 .msbox label{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:15px}
 .msbox input{width:auto}
+
+.kr{border-bottom:1px solid #eef2f5;padding:7px 0}.kr:last-child{border-bottom:0}
+.kr-t{display:flex;align-items:baseline;gap:8px;cursor:pointer}
+.kr-t .kader-name{flex:1 1 auto;font-size:14px}
+.kr-i{flex:none;font-size:12px;color:var(--m);white-space:nowrap}
+.kr-e{display:flex;gap:6px;margin-top:6px}.kr-e[hidden]{display:none}
+.kr-e .kader-dob{flex:1.2 1 0}.kr-e .kader-pass{flex:1 1 0}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -648,26 +655,43 @@ async function pdfLesen(files){
     const M=zusammenfuehren(docs);
     if(!M.meta.datum||!M.seiten.heim.name||!M.seiten.gast.name||!(M.seiten.heim.roster.length||M.seiten.gast.roster.length))
       throw new Error('Das sieht nicht nach einem Spielbericht oder Pressebericht aus.');
-    const side=autoSeite(M,{spieler:db.spieler,verein:db.verein,teams:db.teams});
-    pdfImp={M,opts:{side,team:autoTeam(M,side),kat:'',alle:true}};
+    const e=erkenne(M);
+    pdfImp={M,opts:{side:e.side,team:e.team,sicher:e.sicher,kat:'',alle:true}};
     pdfMsg='';
   }catch(err){pdfImp=null;pdfMsg='Fehler: '+err.message;}
   renderSpiele();
 }
 
-// Welche eigene Mannschaft passt zum Bericht? Name -> bisherige Spieler -> zuletzt genutzt
+// Welche der unter „Mannschaften“ angelegten Teams kommt im Bericht vor? Daraus ergibt sich die Seite.
+const ordZahl=n=>/\biii\b|\b3\b/.test(n)?3:/\bii\b|\b2\b|zweite/.test(n)?2:1;
+const nameBasis=n=>normTxt(n).replace(/\b(iii|ii|1|2|3)\.?\s*(mannschaft)?\s*$/,'').replace(/\s+/g,' ').trim();
+function teamPunkte(teamName,verein){
+  const t=normTxt(teamName),v=normTxt(verein);
+  if(t.length<4||!v)return 0;
+  if(t===v)return 4;
+  const tb=nameBasis(t),vb=nameBasis(v);
+  if(tb&&tb===vb)return ordZahl(t)===ordZahl(v)?3:1;
+  if(v.startsWith(t)||t.startsWith(v))return 1;
+  return 0;
+}
+function erkenne(M,teamWahl){
+  const T=db.teams;let best={p:0};
+  ['heim','gast'].forEach(side=>T.forEach(t=>{
+    if(teamWahl&&t.id!==teamWahl)return;
+    const p=teamPunkte(t.name,M.seiten[side].name);
+    if(p>best.p)best={p,side,team:t.id};
+  }));
+  const ph=Math.max(0,...T.map(t=>teamPunkte(t.name,M.seiten.heim.name))),pg=Math.max(0,...T.map(t=>teamPunkte(t.name,M.seiten.gast.name)));
+  if(best.p>0&&!teamWahl&&ph===pg)best.p=0; // beide Seiten gleich gut: unklar (z. B. Derby)
+  if(best.p>0)return {side:best.side,team:best.team,sicher:true};
+  // Fallback: bekannte Spieler / zuletzt genutztes Team
+  const side=autoSeite(M,{spieler:db.spieler,verein:db.verein,teams:db.teams});
+  return {side,team:teamWahl||autoTeam(M,side),sicher:false};
+}
+// Fallback: bisherige Spiele der erkannten Spieler -> zuletzt genutzt
 function autoTeam(M,side){
-  const T=db.teams,S=M.seiten[side],n=normTxt(S.name);
+  const T=db.teams,S=M.seiten[side];
   if(!T.length)return '';
-  const zwei=/(\bii\b|\b2\b|\b2\.?\s*(mannschaft|m)\b)\s*$/.test(n)||/\b(ii|zweite)\b/.test(n);
-  const sauber=x=>normTxt(x).replace(/\b(ii|iii|1|2)\.?\s*(mannschaft)?\s*$/,'').trim();
-  const cand=T.filter(t=>{const tn=normTxt(t.name);return tn.length>3&&(sauber(tn)===sauber(n)||sauber(n).startsWith(sauber(tn))||sauber(tn).startsWith(sauber(n)));});
-  if(cand.length===1)return cand[0].id;
-  if(cand.length>1){
-    const w=cand.find(t=>/(\bii\b|\b2\b|zweite)/.test(normTxt(t.name))===zwei);
-    if(w)return w.id;
-  }
-  // Spieler dieses Berichts: in welcher Mannschaft waren sie bisher?
   const z={};
   S.roster.forEach(p=>{const k=findeSpieler(db.spieler,p);if(!k)return;
     db.spiele.forEach(g=>{normalizeGame(g);if(g.startelf.some(x=>x.spieler===k.id)||g.ersatzbank.some(x=>x.spieler===k.id))z[g.team]=(z[g.team]||0)+1;});});
@@ -691,8 +715,9 @@ function pdfKarteHtml(){
     h+=`<div class="box field">
       <div class="imp-head"><b>${esc(M.seiten.heim.name)}</b> – <b>${esc(M.seiten.gast.name)}</b><span class="imp-erg">${M.meta.ergHeim??'?'}:${M.meta.ergGast??'?'}</span></div>
       <div class="m">${dDE(g.datum)} · ${esc(g.zeit)} Uhr${g.liga?' · '+esc(g.liga):''}${g.saison?' · Saison '+esc(g.saison):''}</div>
+      ${o.sicher?`<div class="m field">Erkannt: <b>${esc(M.seiten[o.side].name)}</b> (${o.side==='heim'?'Heim':'Gast'}) → ${esc((db.teams.find(t=>t.id===o.team)||{}).name||'')}</div>`:`<div class="warnbox field">Keine der unter „Mannschaften“ angelegten Teams kommt im Bericht vor. Lege die Mannschaft dort mit dem Vereinsnamen an (z. B. „${esc(M.seiten.heim.name)}“) oder wähle hier die Seite.</div>
       <div class="field"><label>Welche Seite ist deine Mannschaft?</label>
-        <select id="pdfSeite"><option value="heim" ${o.side==='heim'?'selected':''}>Heim: ${esc(M.seiten.heim.name)}</option><option value="gast" ${o.side==='gast'?'selected':''}>Gast: ${esc(M.seiten.gast.name)}</option></select></div>
+        <select id="pdfSeite"><option value="heim" ${o.side==='heim'?'selected':''}>Heim: ${esc(M.seiten.heim.name)}</option><option value="gast" ${o.side==='gast'?'selected':''}>Gast: ${esc(M.seiten.gast.name)}</option></select></div>`}
       <div class="row field"><select id="pdfTeam">${db.teams.map(t=>`<option value="${t.id}" ${t.id===o.team?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
         <select id="pdfKat">${KATEGORIEN.map(k=>`<option ${k===g.kategorie?'selected':''}>${k}</option>`).join('')}</select></div>
       <label class="m row field" style="gap:6px"><input type="checkbox" id="pdfAlle" ${o.alle?'checked':''} style="width:auto">Neue Spieler im Kader anlegen (${neu})</label>
@@ -715,8 +740,8 @@ function pdfBind(){
   const f=$('#pdfFiles');
   if(f)f.onchange=e=>{const fl=[...(e.target.files||[])];if(fl.length)pdfLesen(fl);};
   if(!pdfImp)return;
-  $('#pdfSeite').onchange=e=>{pdfImp.opts.side=e.target.value;pdfImp.opts.team=autoTeam(pdfImp.M,pdfImp.opts.side);renderSpiele();};
-  $('#pdfTeam').onchange=e=>{pdfImp.opts.team=e.target.value;};
+  const ps=$('#pdfSeite');if(ps)ps.onchange=e=>{pdfImp.opts.side=e.target.value;pdfImp.opts.team=autoTeam(pdfImp.M,pdfImp.opts.side);renderSpiele();};
+  $('#pdfTeam').onchange=e=>{const t=e.target.value,r=erkenne(pdfImp.M,t);pdfImp.opts.team=t;if(r.sicher){pdfImp.opts.side=r.side;pdfImp.opts.sicher=true;}renderSpiele();};
   $('#pdfKat').onchange=e=>{pdfImp.opts.kat=e.target.value;};
   $('#pdfAlle').onchange=e=>{pdfImp.opts.alle=e.target.checked;renderSpiele();};
   $('#pdfClear').onclick=()=>{pdfImp=null;pdfMsg='';renderSpiele();};
@@ -728,6 +753,7 @@ function pdfBind(){
     pl.gebErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.geburtsdatum)s.geburtsdatum=x.geb;});
     pl.passErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.passnummer)s.passnummer=x.pass;});
     if(pl.club)db.verein=pl.club;db.lastTeam=sp.team;
+    if(!sp.saison)sp.saison=saison(sp.datum);
     normalizeGame(sp);db.spiele.push(sp);save();
     pdfImp=null;pdfMsg='';showForm=false;editGame=false;openGame=sp.id;renderSpiele();
   };
@@ -848,9 +874,13 @@ function renderKader(){
     <div class="m field">${db.spieler.length} Spieler im Kader</div>
   </div>
   <div class="card">`+
-  (sorted.length?sorted.map(s=>`<div class="kader-row"><span class="kader-name" title="${esc(s.nachname)}, ${esc(s.vorname)}"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}</span><button class="b s kader-del" data-del="${s.id}">×</button><input class="kader-dob" type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}" title="Geburtsdatum"><input class="kader-pass" data-pass="${s.id}" value="${esc(s.passnummer||'')}" placeholder="Passnummer" title="Passnummer"></div>`).join(''):'<div class="m">Noch keine Spieler im Kader</div>')+
+  (sorted.length?sorted.map(s=>{
+    const geb=s.geburtsdatum?dDE(s.geburtsdatum):'–',info=geb+(s.passnummer?' · '+esc(s.passnummer):'');
+    return `<div class="kr" data-kr="${s.id}"><div class="kr-t"><span class="kader-name"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}</span><span class="kr-i">${info}</span></div>
+    <div class="kr-e" hidden><input class="kader-dob" type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}"><input class="kader-pass" data-pass="${s.id}" value="${esc(s.passnummer||'')}" placeholder="Passnummer"><button class="b s kader-del" data-del="${s.id}">×</button></div></div>`;}).join(''):'<div class="m">Noch keine Spieler im Kader</div>')+
   `</div>`;
   $('#add').onclick=()=>{const v=$('#vn').value.trim(),n=$('#nn').value.trim(),gb=$('#gb').value;if(!v||!n||!gb)return alert('Bitte Vorname, Nachname und Geburtsdatum eintragen');db.spieler.push({id:uid(),vorname:v,nachname:n,geburtsdatum:gb,passnummer:$('#pn').value.trim()});save();renderKader();};
+  a.querySelectorAll('.kr-t').forEach(t=>t.onclick=()=>{const e=t.parentNode.querySelector('.kr-e');e.hidden=!e.hidden;});
   a.querySelectorAll('[data-dob]').forEach(i=>i.onchange=()=>{const s=kaderSpieler(i.dataset.dob);if(s){s.geburtsdatum=i.value;save();}});
   a.querySelectorAll('[data-pass]').forEach(i=>i.onchange=()=>{const s=kaderSpieler(i.dataset.pass);if(s){s.passnummer=i.value.trim();save();}});
   a.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('Spieler löschen?')){db.spieler=db.spieler.filter(s=>s.id!==b.dataset.del);save();renderKader();}});
