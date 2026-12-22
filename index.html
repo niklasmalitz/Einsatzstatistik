@@ -114,6 +114,13 @@ details.card>summary b{font-size:16px}
 .kr-i{flex:none;font-size:12px;color:var(--m);white-space:nowrap}
 .kr-e{display:flex;gap:6px;margin-top:6px}.kr-e[hidden]{display:none}
 .kr-e .kader-dob{flex:1.2 1 0}.kr-e .kader-pass{flex:1 1 0}
+
+.kr-p{margin-left:8px;font-size:12px;color:var(--m);font-weight:400}
+.kr-i{margin-left:auto;text-align:right}
+.pn{flex:1;min-width:0}.pn1{display:block}
+.gb{display:block;font-size:11px;color:var(--m);line-height:1.2;margin-top:1px}
+.al{flex:none;width:34px;text-align:right;font-size:13px;color:var(--m);font-variant-numeric:tabular-nums}
+.subr{float:right;text-transform:none;letter-spacing:0;font-weight:400;width:34px;text-align:right}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -199,7 +206,7 @@ const teamName=id=>(db.teams.find(t=>t.id===id)||{name:'?'}).name;
 const nachSort=(x,y)=>x.nachname.localeCompare(y.nachname)||x.vorname.localeCompare(y.vorname);
 
 let view='spiele',openGame=null;
-let showForm=false,gfSaison='alle',gfTeam='alle';
+let showForm=false,gfSaison='alle',gfTeam='alle',gfKat='alle';
 let importDraft=null,importStatus='';
 let csvParsed=null,csvSeite='H',csvAutoAdd=true,csvStatus='';
 let pdfImp=null,pdfMsg='',editGame=false;
@@ -219,13 +226,13 @@ function alterAm(dob,datum){
 }
 function altersSchnittEigen(g){
   const ids=[...new Set([...g.startelf.map(x=>x.spieler),...g.wechsel.map(w=>w.rein)])];
-  const werte=ids.map(id=>{const s=kaderSpieler(id);return s?alterAm(s.geburtsdatum,g.datum):null;}).filter(x=>x!==null);
+  const werte=ids.map(id=>{const s=kaderSpieler(id);return s?alterDez(s.geburtsdatum,g.datum):null;}).filter(x=>x!==null);
   return werte.length?{wert:werte.reduce((a,b)=>a+b,0)/werte.length,anzahl:werte.length,gesamt:ids.length}:null;
 }
 function altersSchnittGegner(g){
   const gd=g.gegnerDaten||{spieler:[],startelf:[],wechsel:[]};
   const ids=[...new Set([...gd.startelf.map(x=>x.spieler),...gd.wechsel.map(w=>w.rein)])];
-  const werte=ids.map(id=>{const s=gd.spieler.find(p=>p.id===id);return s?alterAm(s.geburtsdatum,g.datum):null;}).filter(x=>x!==null);
+  const werte=ids.map(id=>{const s=gd.spieler.find(p=>p.id===id);return s?alterDez(s.geburtsdatum,g.datum):null;}).filter(x=>x!==null);
   return werte.length?{wert:werte.reduce((a,b)=>a+b,0)/werte.length,anzahl:werte.length,gesamt:ids.length}:null;
 }
 function fmtSchnitt(s){
@@ -875,8 +882,8 @@ function renderKader(){
   </div>
   <div class="card">`+
   (sorted.length?sorted.map(s=>{
-    const geb=s.geburtsdatum?dDE(s.geburtsdatum):'–',info=geb+(s.passnummer?' · '+esc(s.passnummer):'');
-    return `<div class="kr" data-kr="${s.id}"><div class="kr-t"><span class="kader-name"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}</span><span class="kr-i">${info}</span></div>
+    const geb=s.geburtsdatum?dDE(s.geburtsdatum):'–';
+    return `<div class="kr" data-kr="${s.id}"><div class="kr-t"><span class="kader-name"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}${s.passnummer?`<span class="kr-p">${esc(s.passnummer)}</span>`:''}</span><span class="kr-i">${geb}</span></div>
     <div class="kr-e" hidden><input class="kader-dob" type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}"><input class="kader-pass" data-pass="${s.id}" value="${esc(s.passnummer||'')}" placeholder="Passnummer"><button class="b s kader-del" data-del="${s.id}">×</button></div></div>`;}).join(''):'<div class="m">Noch keine Spieler im Kader</div>')+
   `</div>`;
   $('#add').onclick=()=>{const v=$('#vn').value.trim(),n=$('#nn').value.trim(),gb=$('#gb').value;if(!v||!n||!gb)return alert('Bitte Vorname, Nachname und Geburtsdatum eintragen');db.spieler.push({id:uid(),vorname:v,nachname:n,geburtsdatum:gb,passnummer:$('#pn').value.trim()});save();renderKader();};
@@ -892,7 +899,7 @@ function renderSpiele(){
   const saisons=[...new Set(db.spiele.map(spielSaison))].sort().reverse();
   if(gfSaison!=='alle'&&!saisons.includes(gfSaison))gfSaison='alle';
   if(gfTeam!=='alle'&&!db.teams.some(t=>t.id===gfTeam))gfTeam='alle';
-  const liste=db.spiele.filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam)).sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
+  const liste=db.spiele.filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam)&&(gfKat==='alle'||g.kategorie===gfKat)).sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
 
   const pdfCard=pdfKarteHtml();
 
@@ -931,12 +938,13 @@ function renderSpiele(){
     <select id="gfs"><option value="alle">Alle Saisons</option>${saisons.map(s=>`<option value="${esc(s)}" ${s===gfSaison?'selected':''}>${esc(s)}</option>`).join('')}</select>
     <select id="gft"><option value="alle">Alle Mannschaften</option>${db.teams.map(t=>`<option value="${t.id}" ${t.id===gfTeam?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
     <button class="b plus" id="plus">${showForm?'×':'+'}</button>
-  </div><div class="m field">${liste.length} von ${db.spiele.length} Spielen</div></div>`+formular+
+  </div><div class="field"><select id="gfk"><option value="alle">Alle Spielarten</option>${KATEGORIEN.map(k=>`<option ${k===gfKat?'selected':''}>${k}</option>`).join('')}</select></div><div class="m field">${liste.length} von ${db.spiele.length} Spielen</div></div>`+formular+
   (liste.length?liste.map(g=>`<div class="card row ${ausgang(g)}" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${g.datum} um ${g.zeit} Uhr${g.liga?' · '+esc(g.liga):''}</div></div><b>${ergebnis(g)}</b><span>›</span></div>`).join(''):'<div class="m" style="text-align:center;padding:16px">Keine Spiele in dieser Auswahl</div>');
 
   $('#plus').onclick=()=>{showForm=!showForm;renderSpiele();};
   $('#gfs').onchange=e=>{gfSaison=e.target.value;renderSpiele();};
   $('#gft').onchange=e=>{gfTeam=e.target.value;renderSpiele();};
+  $('#gfk').onchange=e=>{gfKat=e.target.value;renderSpiele();};
 
   if(showForm){
     const getTeamId=()=>$('#mt').value||(gfTeam!=='alle'?gfTeam:db.teams[0]?.id||'t1');
@@ -988,6 +996,16 @@ function roleBadges(rolle){
   return rolle.split('/').filter(Boolean).map(r=>`<span class="badge role">${esc(r)}</span>`).join('');
 }
 
+function alterDez(dob,datum){
+  const b=new Date(dob+'T12:00:00'),d=new Date(datum+'T12:00:00');
+  if(Number.isNaN(b.getTime())||Number.isNaN(d.getTime())||b>d)return null;
+  return (d-b)/(365.2425*86400000);
+}
+function ordnen(arr,rolleErst){
+  const nrN=p=>{const x=parseInt(p.nr,10);return Number.isNaN(x)?999:x;};
+  const r=p=>(p.rolle||'').split('/').includes(rolleErst)?0:1;
+  return arr.slice().sort((a,b)=>r(a)-r(b)||nrN(a)-nrN(b));
+}
 function mn(m){m=+m||0;return m>90&&m<=130?`90+${m-90}'`:`${m}'`;}
 function nrVon(g,x){
   if(x.nr!==''&&x.nr!=null)return String(x.nr);
@@ -1015,11 +1033,13 @@ function spielerZeile(g,seite,p,o){
   if(ev.in_)chips.push(`<span class="ev in">↑ ${mn(ev.in_.minute)}</span>`);
   if(ev.out)chips.push(`<span class="ev out">↓ ${mn(ev.out.minute)}</span>`);
   const nichtEingesetzt=o.bank&&!ev.in_;
+  const sp=seite==='eigen'?kaderSpieler(p.spieler):g.gegnerDaten.spieler.find(x=>x.id===p.spieler);
+  const geb=sp&&sp.geburtsdatum,al=geb?alterDez(geb,g.datum):null;
   const lk={'data-rs':'e-s','data-rb':'e-b','data-rgs':'g-s','data-rgb':'g-b'}[o.attr];
   const hat=(p.rolle||'').split('/');
   const rollen=o.edit?`<div class="rl">${['C','TW','ETW'].map(r=>`<button class="rb ${hat.includes(r)?'on':''}" data-role="${lk}|${p.spieler}|${r}">${r}</button>`).join('')}</div>`:'';
   return `<div class="pl ${nichtEingesetzt?'dim':''} ${o.edit?'ed':''}"><span class="nr">${esc(p.nr||'–')}</span>
-    <span class="pn">${esc(nm)}${roleBadges(p.rolle)}</span><span class="pe">${chips.join('')}</span>
+    <span class="pn"><span class="pn1">${esc(nm)}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}</span>`:''}</span><span class="pe">${chips.join('')}</span><span class="al">${al===null?'':String(al.toFixed(1)).replace('.',',')}</span>
     ${o.edit?`<button class="b s xbtn" ${o.attr}="${p.spieler}">×</button>`:''}${rollen}</div>`;
 }
 
@@ -1071,12 +1091,6 @@ function renderSpiel(id){
   // ---- eigene Aufstellung ----
   const startAdd=edit?`<div class="row field"><input id="snr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="sel"><option value="">Spieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.startelf.some(x=>x.spieler===i)))}</select><button class="b" id="sadd">+</button></div>`:'';
   const bankAdd=edit?`<div class="row field"><input id="bnr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="bsel"><option value="">Ersatzspieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.ersatzbank.some(x=>x.spieler===i)))}</select><button class="b" id="badd">+</button></div>`:'';
-  const aufstellung=`<details class="card" data-sec="auf" ${op('auf')}><summary><b>Aufstellung ${wirN}</b></summary>
-    <div class="sub">Startelf · ${g.startelf.length}/11</div>
-    ${g.startelf.map(p=>spielerZeile(g,'eigen',p,{edit,attr:'data-rs'})).join('')||leer('Noch keine Startelf erfasst.')}${startAdd}
-    <div class="sub">Ersatzbank · ${g.ersatzbank.length}</div>
-    ${g.ersatzbank.map(p=>spielerZeile(g,'eigen',p,{edit,bank:true,attr:'data-rb'})).join('')||leer('Keine Ersatzspieler erfasst.')}${bankAdd}</details>`;
-
   // ---- Wechsel ----
   const wechselZeile=(w,i,own,attr)=>{
     const n=x=>own?name(x):gName(g,x);
@@ -1087,8 +1101,6 @@ function renderSpiel(id){
   const sortiert=arr=>arr.map((v,i)=>({v,i})).sort((x,y)=>(+x.v.minute)-(+y.v.minute));
   const wechselAdd=edit?`<div class="field"><select id="wr"><option value="">Wer geht raus?</option>${spielerOptionen([...jetzt])}</select></div><div class="field"><select id="wi"><option value="">Wer kommt rein?</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!eingesetzt.has(i)))}</select></div>
     <div class="row field"><input id="wrr" placeholder="Nr. raus" style="width:86px"><input id="wir" placeholder="Nr. rein" style="width:86px"><input id="wm" type="number" placeholder="Min."><button class="b" id="wadd">+</button></div>`:'';
-  const wechselCard=`<details class="card" data-sec="wechsel" ${op('wechsel')}><summary><b>Wechsel ${wirN}</b> <span class="m">${g.wechsel.length}</span></summary>
-    ${sortiert(g.wechsel).map(({v,i})=>wechselZeile(v,i,true,'data-rw')).join('')||leer('Keine Wechsel erfasst.')}${wechselAdd}</details>`;
 
   // ---- Tore ----
   const vollstaendig=g.tore.length===(+g.toreEigen||0)+(+g.toreGegner||0)&&g.tore.length>0;
@@ -1115,15 +1127,22 @@ function renderSpiel(id){
   const gAdd=edit?`<div class="row field"><input id="gnr" placeholder="Nr." style="width:76px"><input id="gvn" placeholder="Vorname"><input id="gnn" placeholder="Nachname"><input id="ggb" type="date" style="width:150px"><button class="b" id="gadd">+</button></div>`:'';
   const gSelAdd=edit?`<div class="row field"><select id="gsel"><option value="">Gegner-Spieler in Startelf</option>${gd.spieler.filter(s=>!gd.startelf.some(x=>x.spieler===s.id)).map(s=>`<option value="${s.id}">#${esc(s.nr||'-')} ${esc(voll(s))}</option>`).join('')}</select><button class="b" id="gsadd">+</button></div>`:'';
   const gWechselAdd=edit?`<div class="row field"><select id="gwr"><option value="">Raus</option>${[...gJetzt].map(i=>`<option value="${i}">${esc(gName(g,i))}</option>`).join('')}</select><select id="gwi"><option value="">Rein</option>${gd.spieler.filter(s=>!gEingesetzt.has(s.id)).map(s=>`<option value="${s.id}">${esc(voll(s))}</option>`).join('')}</select><input id="gwm" type="number" placeholder="Min." style="width:76px"><button class="b" id="gwadd">+</button></div>`:'';
-  const gegnerCard=`<details class="card" data-sec="gegner" ${op('gegner',false)}><summary><b>Aufstellung ${sieN}</b> <span class="m">${gd.startelf.length} Start · ${gd.ersatzbank.length} Bank · ${gd.wechsel.length} Wechsel</span></summary>
-    <div class="sub">Startelf · ${gd.startelf.length}/11</div>
-    ${gd.startelf.map(p=>spielerZeile(g,'gegner',p,{edit,attr:'data-rgs'})).join('')||leer('Keine Gegner-Aufstellung erfasst.')}${gSelAdd}
-    <div class="sub">Ersatzbank · ${gd.ersatzbank.length}</div>
-    ${gd.ersatzbank.map(p=>spielerZeile(g,'gegner',p,{edit,bank:true,attr:'data-rgb'})).join('')||leer('Keine Ersatzspieler erfasst.')}
-    <div class="sub">Wechsel</div>
-    ${sortiert(gd.wechsel).map(({v,i})=>wechselZeile(v,i,false,'data-rgw')).join('')||leer('Keine Wechsel erfasst.')}${gWechselAdd}${gAdd}</details>`;
+  // ---- Aufstellung: für beide Mannschaften gleich aufgebaut ----
+  const teamCard=own=>{
+    const T=own?g:gd,seite=own?'eigen':'gegner',n=own?wirN:sieN;
+    const at=own?{s:'data-rs',b:'data-rb',w:'data-rw'}:{s:'data-rgs',b:'data-rgb',w:'data-rgw'};
+    const st=ordnen(T.startelf,'TW'),bk=ordnen(T.ersatzbank,'ETW'),wl=own?g.wechsel:gd.wechsel;
+    const sA=own?startAdd:gSelAdd,bA=own?bankAdd:'',wA=own?wechselAdd:gWechselAdd+gAdd;
+    return `<details class="card" data-sec="auf-${seite}" ${op('auf-'+seite)}><summary><b>Aufstellung ${n}</b> <span class="m">${T.startelf.length} Start · ${T.ersatzbank.length} Bank · ${wl.length} Wechsel</span></summary>
+      <div class="sub">Startelf · ${T.startelf.length}/11<span class="subr">Alter</span></div>
+      ${st.map(p=>spielerZeile(g,seite,p,{edit,attr:at.s})).join('')||leer('Noch keine Startelf erfasst.')}${sA}
+      <div class="sub">Ersatzbank · ${T.ersatzbank.length}<span class="subr">Alter</span></div>
+      ${bk.map(p=>spielerZeile(g,seite,p,{edit,bank:true,attr:at.b})).join('')||leer('Keine Ersatzspieler erfasst.')}${bA}
+      <div class="sub">Wechsel · ${wl.length}</div>
+      ${sortiert(wl).map(({v,i})=>wechselZeile(v,i,own,at.w)).join('')||leer('Keine Wechsel erfasst.')}${wA}</details>`;
+  };
 
-  a.innerHTML=kopf+aufstellung+wechselCard+toreCard+kartenCard+gegnerCard+(edit?`<div class="card"><button class="b d" id="gdel">Spiel löschen</button></div>`:'');
+  a.innerHTML=kopf+toreCard+kartenCard+teamCard(heim)+teamCard(!heim)+(edit?`<div class="card"><button class="b d" id="gdel">Spiel löschen</button></div>`:'');
 
   a.querySelectorAll('details[data-sec]').forEach(d=>d.addEventListener('toggle',()=>{klapp[d.dataset.sec]=d.open;}));
   const neu=()=>{save();renderSpiel(id);};
