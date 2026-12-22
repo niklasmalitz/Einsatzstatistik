@@ -172,6 +172,8 @@ function normalizeGame(g){
   if(g.trainerEigen===undefined)g.trainerEigen='';
   if(g.trainerGegner===undefined)g.trainerGegner='';
   if(g.bemerkungen===undefined)g.bemerkungen='';
+  if(g.nz1===undefined)g.nz1=0;
+  if(g.nz2===undefined)g.nz2=Math.max(0,(+g.dauer||90)-90);
   ['halbzeitEigen','halbzeitGegner','spesen','reisekosten','gesamtkosten'].forEach(k=>{if(g[k]===undefined)g[k]='';});
   if(!g.offizielle)g.offizielle={eigen:[],gegner:[]};
   if(!g.werbung)g.werbung={eigen:'',gegner:''};
@@ -313,7 +315,8 @@ function normTxt(s){
   return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/ß/g,'ss').replace(/[-–]/g,' ').replace(/\s+/g,' ').trim();
 }
-function minZahl(m,plus){return (+m)+(plus?+plus:0);}
+// 90.+2 -> 92 (Nachspielzeit 2. HZ); 45.+2 -> 45,02 (Nachspielzeit 1. HZ, bleibt in der 1. Halbzeit)
+function minZahl(m,plus){m=+m;if(!plus)return m;return m>=90?m+(+plus):Math.round((m+(+plus)/100)*100)/100;}
 function datumIso(d,m,y){return `${y}-${m}-${d}`;}
 
 // Textteile zu Zeilen gruppieren. l = linke Hälfte (Heim), r = rechte Hälfte (Gast),
@@ -656,7 +659,7 @@ function erstellePlan(M,opts,db,neueId){
     halbzeitEigen:meta.htHeim===undefined?'':(seite==='heim'?meta.htHeim:meta.htGast),halbzeitGegner:meta.htHeim===undefined?'':(seite==='heim'?meta.htGast:meta.htHeim),
     spesen:meta.spesen??'',reisekosten:meta.reise??'',gesamtkosten:meta.gesamt??'',bemerkungen:meta.bemerkung||'',
     offizielle:{eigen:(M.offiz[seite]||[]).slice(),gegner:(M.offiz[andere]||[]).slice()},werbung:{eigen:M.werbung[seite]||'',gegner:M.werbung[andere]||''},
-    toreEigen:eigen,toreGegner:gegner,startelf,ersatzbank,wechsel,tore,karten,dauer,
+    toreEigen:eigen,toreGegner:gegner,startelf,ersatzbank,wechsel,tore,karten,dauer,nz1:meta.nz1||0,nz2:meta.nz2||0,
     gegnerDaten:{spieler:gSpieler,startelf:gRows.filter(r=>r.p.start).map(gm),ersatzbank:gRows.filter(r=>!r.p.start).map(gm),wechsel:gWechsel}
   };
   return {spiel,neu,gebErgaenzen,passErgaenzen,rows,warn,club:S.name,gegnerAnzahl:gRows.length};
@@ -915,7 +918,7 @@ function renderKader(){
   <div class="card">`+
   (sorted.length?sorted.map(s=>{
     const geb=s.geburtsdatum?dDE(s.geburtsdatum):'–';
-    return `<div class="kr" data-kr="${s.id}"><div class="kr-t"><span class="kader-name"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}${s.passnummer?`<span class="kr-p">${esc(s.passnummer)}</span>`:''}</span><span class="kr-i">${geb}</span></div>
+    return `<div class="kr" data-kr="${s.id}"><div class="kr-t"><span class="kader-name"><b>${esc(s.nachname)}</b>, ${esc(s.vorname)}${s.passnummer?`<span class="kr-p">(${esc(s.passnummer)})</span>`:''}</span><span class="kr-i">${geb}</span></div>
     <div class="kr-e" hidden><input class="kader-dob" type="date" data-dob="${s.id}" value="${esc(s.geburtsdatum||'')}"><input class="kader-pass" data-pass="${s.id}" value="${esc(s.passnummer||'')}" placeholder="Passnummer"><button class="b s kader-del" data-del="${s.id}">×</button></div></div>`;}).join(''):'<div class="m">Noch keine Spieler im Kader</div>')+
   `</div>`;
   $('#add').onclick=()=>{const v=$('#vn').value.trim(),n=$('#nn').value.trim(),gb=$('#gb').value;if(!v||!n||!gb)return alert('Bitte Vorname, Nachname und Geburtsdatum eintragen');db.spieler.push({id:uid(),vorname:v,nachname:n,geburtsdatum:gb,passnummer:$('#pn').value.trim()});save();renderKader();};
@@ -1053,7 +1056,9 @@ function offListe(g,k){
   const ix=o=>{const i=OFF_ORDER.indexOf(o.rolle);return i<0?99:i;};
   return l.map((o,i)=>({o,i})).sort((a,b)=>ix(a.o)-ix(b.o)||a.i-b.i).map(x=>x.o);
 }
-function mn(m){m=+m||0;return m>90&&m<=130?`90+${m-90}'`:`${m}'`;}
+// verstrichene Spielzeit zu einer Berichtsminute (Nachspielzeit der 1. HZ verschiebt die 2. HZ)
+function eZeit(m,nz1){m=+m;if(m>45&&m<46)return 45+Math.round((m-45)*100);return m>45?m+(+nz1||0):m;}
+function mn(m){m=+m||0;if(m>45&&m<46)return `45+${Math.round((m-45)*100)}'`;return m>90&&m<=130?`90+${m-90}'`:`${m}'`;}
 function nrVon(g,x){
   if(x.nr!==''&&x.nr!=null)return String(x.nr);
   if(x.spieler){const p=[...g.startelf,...g.ersatzbank].find(q=>q.spieler===x.spieler);if(p&&p.nr!=='')return String(p.nr);}
@@ -1086,7 +1091,7 @@ function spielerZeile(g,seite,p,o){
   const hat=(p.rolle||'').split('/');
   const rollen=o.edit?`<div class="rl">${['C','TW','ETW'].map(r=>`<button class="rb ${hat.includes(r)?'on':''}" data-role="${lk}|${p.spieler}|${r}">${r}</button>`).join('')}</div>`:'';
   return `<div class="pl ${nichtEingesetzt?'dim':''} ${o.edit?'ed':''}"><span class="nr">${esc(p.nr||'–')}</span>
-    <span class="pn"><span class="pn1">${esc(nm)}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}</span>`:''}</span><span class="pe">${chips.join('')}</span><span class="al">${al===null?'':al.toFixed(2).replace('.',',')}</span>
+    <span class="pn"><span class="pn1">${esc(nm)}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}${al===null?'':` · ${al.toFixed(2).replace('.',',')} J.`}</span>`:''}</span><span class="pe">${chips.join('')}</span>
     ${o.edit?`<button class="b s xbtn" ${o.attr}="${p.spieler}">×</button>`:''}${rollen}</div>`;
 }
 
@@ -1107,6 +1112,7 @@ function renderSpiel(id){
   // ---- Kopf ----
   const info=[];
   if(g.liga||g.saison)info.push(kv('Wettbewerb',[g.liga,g.saison].filter(Boolean).map(esc).join(' · ')));
+  info.push(kv('Spieldauer',`<b>${g.dauer} Min.</b> (Nachspielzeit 1. HZ: ${g.nz1}, 2. HZ: ${g.nz2})`));
   if(String(g.zuschauer)!=='')info.push(kv('Zuschauer',esc(g.zuschauer)));
   info.push(kv('Ø-Alter '+wirN,fmtSchnitt(altersSchnittEigen(g))));
   info.push(kv('Ø-Alter '+sieN,fmtSchnitt(altersSchnittGegner(g))));
@@ -1119,7 +1125,9 @@ function renderSpiel(id){
     <div class="field"><label>Zuschauer</label><input id="zu2" type="number" min="0" value="${esc(g.zuschauer)}" placeholder="Anzahl Zuschauer"></div>
     <div class="row field"><span class="m" style="width:90px">${heim?wirN:sieN}</span><input id="ta" type="number" value="${heim?g.toreEigen:g.toreGegner}" style="width:70px"><span>:</span><input id="tb" type="number" value="${heim?g.toreGegner:g.toreEigen}" style="width:70px"><span class="m sp">${heim?sieN:wirN}</span></div>
     <div class="row field"><span class="m" style="width:110px">Halbzeitstand</span><input id="hza" type="number" min="0" value="${esc(heim?g.halbzeitEigen:g.halbzeitGegner)}" style="width:70px"><span>:</span><input id="hzb" type="number" min="0" value="${esc(heim?g.halbzeitGegner:g.halbzeitEigen)}" style="width:70px"></div>
-    <div class="row field"><span class="m sp">Spieldauer in Minuten</span><input id="du" type="number" value="${g.dauer}" style="width:80px"></div>
+    <div class="row field"><span class="m sp">Nachspielzeit 1. Halbzeit (Min.)</span><input id="nz1" type="number" min="0" value="${g.nz1}" style="width:80px"></div>
+    <div class="row field"><span class="m sp">Nachspielzeit 2. Halbzeit (Min.)</span><input id="nz2" type="number" min="0" value="${g.nz2}" style="width:80px"></div>
+    <div class="row field"><span class="m sp">Gesamtspieldauer inkl. Nachspielzeit (Min.)</span><input id="du" type="number" value="${g.dauer}" style="width:80px"></div>
   </div>`:'';
 
   const kopf=`<div class="card hd ${ausgang(g)}">
@@ -1139,8 +1147,8 @@ function renderSpiel(id){
       <div class="ln in"><span class="ar">↑</span><span class="nr s">${esc(w.reinNr||'–')}</span>${esc(n(w.rein))}</div></div>${X(attr,i)}</div>`;
   };
   const sortiert=arr=>arr.map((v,i)=>({v,i})).sort((x,y)=>(+x.v.minute)-(+y.v.minute));
-  const wechselAdd=edit?`<div class="field"><select id="wr"><option value="">Wer geht raus?</option>${spielerOptionen([...jetzt])}</select></div><div class="field"><select id="wi"><option value="">Wer kommt rein?</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!eingesetzt.has(i)))}</select></div>
-    <div class="row field"><input id="wrr" placeholder="Nr. raus" style="width:86px"><input id="wir" placeholder="Nr. rein" style="width:86px"><input id="wm" type="number" placeholder="Min."><button class="b" id="wadd">+</button></div>`:'';
+  const wechselAdd=edit?`<div class="field"><select id="wr"><option value="">Wer geht raus? (auf dem Platz)</option>${[...jetzt].map(i=>`<option value="${i}">${esc((g.startelf.concat(g.ersatzbank).find(p=>p.spieler===i)||{}).nr?'#'+(g.startelf.concat(g.ersatzbank).find(p=>p.spieler===i)).nr+' ':'')}${esc(name(i))}</option>`).join('')}</select></div><div class="field"><select id="wi"><option value="">Wer kommt rein? (Ersatzbank)</option>${g.ersatzbank.filter(p=>!eingesetzt.has(p.spieler)).map(p=>`<option value="${p.spieler}">${p.nr?'#'+esc(p.nr)+' ':''}${esc(name(p.spieler))}</option>`).join('')}</select></div>
+    <div class="row field"><input id="wm" type="number" min="1" placeholder="Minute"><button class="b" id="wadd">+</button></div>`:'';
 
   // ---- Tore ----
   const vollstaendig=g.tore.length===(+g.toreEigen||0)+(+g.toreGegner||0)&&g.tore.length>0;
@@ -1166,7 +1174,7 @@ function renderSpiel(id){
   // ---- Gegner ----
   const gAdd=edit?`<div class="row field"><input id="gnr" placeholder="Nr." style="width:76px"><input id="gvn" placeholder="Vorname"><input id="gnn" placeholder="Nachname"><input id="ggb" type="date" style="width:150px"><button class="b" id="gadd">+</button></div>`:'';
   const gSelAdd=edit?`<div class="row field"><select id="gsel"><option value="">Gegner-Spieler in Startelf</option>${gd.spieler.filter(s=>!gd.startelf.some(x=>x.spieler===s.id)).map(s=>`<option value="${s.id}">#${esc(s.nr||'-')} ${esc(voll(s))}</option>`).join('')}</select><button class="b" id="gsadd">+</button></div>`:'';
-  const gWechselAdd=edit?`<div class="row field"><select id="gwr"><option value="">Raus</option>${[...gJetzt].map(i=>`<option value="${i}">${esc(gName(g,i))}</option>`).join('')}</select><select id="gwi"><option value="">Rein</option>${gd.spieler.filter(s=>!gEingesetzt.has(s.id)).map(s=>`<option value="${s.id}">${esc(voll(s))}</option>`).join('')}</select><input id="gwm" type="number" placeholder="Min." style="width:76px"><button class="b" id="gwadd">+</button></div>`:'';
+  const gWechselAdd=edit?`<div class="row field"><select id="gwr"><option value="">Raus</option>${[...gJetzt].map(i=>`<option value="${i}">${esc(gName(g,i))}</option>`).join('')}</select><select id="gwi"><option value="">Rein</option>${gd.ersatzbank.filter(p=>!gEingesetzt.has(p.spieler)).map(p=>`<option value="${p.spieler}">${p.nr?'#'+esc(p.nr)+' ':''}${esc(gName(g,p.spieler))}</option>`).join('')}</select><input id="gwm" type="number" placeholder="Min." style="width:76px"><button class="b" id="gwadd">+</button></div>`:'';
   // ---- Offizielle ----
   const offBlock=own=>{
     const k=own?'eigen':'gegner',n=own?wirN:sieN,l=offListe(g,k),wb=(g.werbung&&g.werbung[k])||'';
@@ -1193,9 +1201,9 @@ function renderSpiel(id){
     const st=ordnen(T.startelf,'TW'),bk=ordnen(T.ersatzbank,'ETW'),wl=own?g.wechsel:gd.wechsel;
     const sA=own?startAdd:gSelAdd,bA=own?bankAdd:'',wA=own?wechselAdd:gWechselAdd+gAdd;
     return `<details class="card" data-sec="auf-${seite}" ${op('auf-'+seite)}><summary><b>Aufstellung ${n}</b> <span class="m">${T.startelf.length} Start · ${T.ersatzbank.length} Bank · ${wl.length} Wechsel</span></summary>
-      <div class="sub">Startelf · ${T.startelf.length}/11<span class="subr">Alter</span></div>
+      <div class="sub">Startelf · ${T.startelf.length}/11</div>
       ${st.map(p=>spielerZeile(g,seite,p,{edit,attr:at.s})).join('')||leer('Noch keine Startelf erfasst.')}${sA}
-      <div class="sub">Ersatzbank · ${T.ersatzbank.length}<span class="subr">Alter</span></div>
+      <div class="sub">Ersatzbank · ${T.ersatzbank.length}</div>
       ${bk.map(p=>spielerZeile(g,seite,p,{edit,bank:true,attr:at.b})).join('')||leer('Keine Ersatzspieler erfasst.')}${bA}
       <div class="sub">Wechsel · ${wl.length}</div>
       ${sortiert(wl).map(({v,i})=>wechselZeile(v,i,own,at.w)).join('')||leer('Keine Wechsel erfasst.')}${wA}</details>`;
@@ -1233,17 +1241,19 @@ function renderSpiel(id){
   $('#ta').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreEigen=v;else g.toreGegner=v;neu();};
   $('#tb').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreGegner=v;else g.toreEigen=v;neu();};
   $('#du').onchange=e=>{g.dauer=+e.target.value||90;save();};
+  const nzSet=()=>{g.nz1=Math.max(0,+$('#nz1').value||0);g.nz2=Math.max(0,+$('#nz2').value||0);g.dauer=90+g.nz1+g.nz2;neu();};
+  $('#nz1').onchange=nzSet;$('#nz2').onchange=nzSet;
   $('#sadd').onclick=()=>{const v=$('#sel').value;if(!v)return;if(g.startelf.length>=11)return alert('Die Startelf ist schon voll');g.startelf.push({spieler:v,nr:$('#snr').value.trim(),rolle:''});neu();};
   a.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{g.startelf=g.startelf.filter(p=>p.spieler!==b.dataset.rs);neu();});
   $('#badd').onclick=()=>{const v=$('#bsel').value;if(!v)return;g.ersatzbank.push({spieler:v,nr:$('#bnr').value.trim(),rolle:''});neu();};
   a.querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{g.ersatzbank=g.ersatzbank.filter(p=>p.spieler!==b.dataset.rb);neu();});
-  $('#wadd').onclick=()=>{const r=$('#wr').value,i=$('#wi').value,m=+$('#wm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const rNr=g.startelf.find(x=>x.spieler===r)?.nr||'';g.wechsel.push({raus:r,rausNr:$('#wrr').value.trim()||rNr,rein:i,reinNr:$('#wir').value.trim(),minute:m});neu();};
+  $('#wadd').onclick=()=>{const r=$('#wr').value,i=$('#wi').value,m=+$('#wm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const alle=g.startelf.concat(g.ersatzbank),nrVon2=x=>(alle.find(p=>p.spieler===x)||{}).nr||'';g.wechsel.push({raus:r,rausNr:nrVon2(r),rein:i,reinNr:nrVon2(i),minute:m});neu();};
   a.querySelectorAll('[data-rw]').forEach(b=>b.onclick=()=>{g.wechsel.splice(+b.dataset.rw,1);neu();});
   $('#gadd').onclick=()=>{const vn=$('#gvn').value.trim(),nn=$('#gnn').value.trim();if(!nn)return alert('Bitte Nachnamen eintragen');const obj={id:'opp_'+uid(),vorname:vn,nachname:nn,nr:$('#gnr').value.trim(),rolle:'',geburtsdatum:$('#ggb').value};gd.spieler.push(obj);if(gd.startelf.length<11)gd.startelf.push({spieler:obj.id,nr:obj.nr,rolle:''});else gd.ersatzbank.push({spieler:obj.id,nr:obj.nr,rolle:''});neu();};
   $('#gsadd').onclick=()=>{const v=$('#gsel').value;if(!v)return;if(gd.startelf.length>=11)return alert('Gegner-Startelf ist voll');const s=gd.spieler.find(x=>x.id===v);gd.startelf.push({spieler:v,nr:s?.nr||'',rolle:s?.rolle||''});neu();};
   a.querySelectorAll('[data-rgs]').forEach(b=>b.onclick=()=>{gd.startelf=gd.startelf.filter(x=>x.spieler!==b.dataset.rgs);neu();});
   a.querySelectorAll('[data-rgb]').forEach(b=>b.onclick=()=>{gd.ersatzbank=gd.ersatzbank.filter(x=>x.spieler!==b.dataset.rgb);neu();});
-  $('#gwadd').onclick=()=>{const r=$('#gwr').value,i=$('#gwi').value,m=+$('#gwm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const rNr=gd.startelf.find(x=>x.spieler===r)?.nr||'';const iNr=gd.spieler.find(x=>x.id===i)?.nr||'';gd.wechsel.push({raus:r,rausNr:rNr,rein:i,reinNr:iNr,minute:m});neu();};
+  $('#gwadd').onclick=()=>{const r=$('#gwr').value,i=$('#gwi').value,m=+$('#gwm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const alleG=gd.startelf.concat(gd.ersatzbank),nG=x=>(alleG.find(p=>p.spieler===x)||{}).nr||(gd.spieler.find(p=>p.id===x)||{}).nr||'';gd.wechsel.push({raus:r,rausNr:nG(r),rein:i,reinNr:nG(i),minute:m});neu();};
   a.querySelectorAll('[data-rgw]').forEach(b=>b.onclick=()=>{gd.wechsel.splice(+b.dataset.rgw,1);neu();});
   $('#tadd2').onclick=()=>{const seite=$('#tside').value,sId=$('#ts').value,tName=$('#tname').value.trim(),m=+$('#tm').value;if(!m||(seite==='eigen'&&!sId&&!tName)||(seite==='gegner'&&!tName&&!sId))return alert('Bitte Spieler und Minute angeben');g.tore.push({seite,spieler:seite==='eigen'?sId:null,spielerName:seite==='gegner'?(tName||name(sId)):tName,nr:$('#tnr').value.trim(),minute:m});neu();};
   a.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{g.tore.splice(+b.dataset.rt,1);neu();});
@@ -1261,8 +1271,8 @@ function berechne(){
   const z=id=>st[id]||(st[id]={id,einsaetze:0,startelf:0,ein:0,aus:0,minuten:0,tore:0,gelb:0,gelbrot:0,rot:0});
   spiele.forEach(g=>{
     normalizeGame(g);const dauer=g.dauer||90;
-    g.startelf.forEach(p=>{if(!kaderIds.has(p.spieler))return;const s=z(p.spieler);s.einsaetze++;s.startelf++;const w=g.wechsel.find(w=>w.raus===p.spieler);s.minuten+=w?Math.min(w.minute,dauer):dauer;if(w)s.aus++;});
-    g.wechsel.forEach(w=>{if(!kaderIds.has(w.rein))return;const s=z(w.rein);s.einsaetze++;s.ein++;const spaeter=g.wechsel.find(x=>x.raus===w.rein&&x.minute>w.minute);s.minuten+=(spaeter?Math.min(spaeter.minute,dauer):dauer)-Math.min(w.minute,dauer);if(spaeter)s.aus++;});
+    g.startelf.forEach(p=>{if(!kaderIds.has(p.spieler))return;const s=z(p.spieler);s.einsaetze++;s.startelf++;const w=g.wechsel.find(w=>w.raus===p.spieler);s.minuten+=w?Math.min(eZeit(w.minute,g.nz1),dauer):dauer;if(w)s.aus++;});
+    g.wechsel.forEach(w=>{if(!kaderIds.has(w.rein))return;const s=z(w.rein);s.einsaetze++;s.ein++;const spaeter=g.wechsel.find(x=>x.raus===w.rein&&x.minute>w.minute);s.minuten+=Math.max(0,(spaeter?Math.min(eZeit(spaeter.minute,g.nz1),dauer):dauer)-eZeit(w.minute,g.nz1)+1);if(spaeter)s.aus++;});
     g.tore.forEach(t=>{if(t.seite!=='gegner'&&t.spieler&&kaderIds.has(t.spieler))z(t.spieler).tore++;});
     g.karten.forEach(k=>{if(k.seite!=='gegner'&&k.spieler&&kaderIds.has(k.spieler)){const s=z(k.spieler);if(k.art==='gelb')s.gelb++;else if(k.art==='gelb-rot')s.gelbrot++;else s.rot++;}});
   });
