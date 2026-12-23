@@ -185,6 +185,11 @@ tr.rz td:first-child{border-left:4px solid transparent}tr.rz.win td:first-child{
 .pbox{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .gp-b{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#1d6a35;background:#d6eedc;border-radius:8px;padding:1px 6px;white-space:nowrap}
 .ug-b{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#8a5a00;background:#ffe9a8;border:1px solid #efc44f;border-radius:8px;padding:1px 6px;white-space:nowrap}
+
+.mi-r{border-top:1px solid #e3e9ee;padding:8px 0}
+.mi-r.mi-bad{background:#fdecea;border-radius:8px;padding:8px;margin-top:6px}
+.mi-t{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.mi-e{font-weight:700;margin-left:6px}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -914,11 +919,26 @@ function autoTeam(M,side){
   return (gfTeam!=='alle'?gfTeam:T[0].id);
 }
 
+// Doppelte Spiele: gleiche Kennung oder gleiches Datum + Mannschaft + Gegner
+function findeDoppel(sp){return db.spiele.find(x=>(sp.kennung&&x.kennung===sp.kennung)||(x.datum===sp.datum&&x.team===sp.team&&normTxt(x.gegner)===normTxt(sp.gegner)));}
+// Plan in die Datenbank übernehmen (Einzel- und Mehrfachimport)
+function pdfAnlegen(pl){
+  const sp=pl.spiel;
+  pl.neu.forEach(p=>db.spieler.push(p));
+  pl.gebErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.geburtsdatum)s.geburtsdatum=x.geb;});
+  pl.namenErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s){s.vorname=x.vor;s.nachname=x.nach;}});
+  pl.passErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.passnummer)s.passnummer=x.pass;});
+  if(pl.club)db.verein=pl.club;db.lastTeam=sp.team;if(sp.liga&&sp.regel&&sp.regel!==90){db.regeln=db.regeln||{};db.regeln[sp.liga]=sp.regel;}
+  if(!sp.saison)sp.saison=saison(sp.datum);
+  normalizeGame(sp);db.spiele.push(sp);save();
+  return sp;
+}
 function pdfPlan(){return erstellePlan(pdfImp.M,pdfImp.opts,{spieler:db.spieler,verein:db.verein,regeln:db.regeln},uid);}
 
 function pdfKarteHtml(){
+  if(mi)return miHtml();
   let h=`<div class="card"><b>Spielbericht aus PDF importieren</b>
-    <div class="m field">Am besten beide Dateien zusammen auswählen: den amtlichen Spielbericht (Namen, Geburtsdaten, Wechsel, Karten) und den Pressebericht (Torschützen).</div>
+    <div class="m field">Am besten beide Dateien zusammen auswählen: den amtlichen Spielbericht (Namen, Geburtsdaten, Wechsel, Karten) und den Pressebericht (Torschützen).<br><b>Mehrere Spiele auf einmal:</b> einfach alle PDFs auswählen (mehr als 2 Dateien), die Berichte werden automatisch zu Spielen zusammengefasst.</div>
     <input class="field" type="file" id="pdfFiles" accept=".pdf,application/pdf" multiple>`;
   if(pdfMsg)h+=`<div class="${/^Fehler/.test(pdfMsg)?'warnbox':'m'} field">${esc(pdfMsg)}</div>`;
   if(pdfImp){
@@ -952,7 +972,8 @@ function pdfKarteHtml(){
 
 function pdfBind(){
   const f=$('#pdfFiles');
-  if(f)f.onchange=e=>{const fl=[...(e.target.files||[])];if(fl.length)pdfLesen(fl);};
+  if(f)f.onchange=e=>{const fl=[...(e.target.files||[])];if(fl.length>2)mehrLesen(fl);else if(fl.length)pdfLesen(fl);};
+  if(mi){miBind();return;}
   if(!pdfImp)return;
   const ps=$('#pdfSeite');if(ps)ps.onchange=e=>{pdfImp.opts.side=e.target.value;pdfImp.opts.team=autoTeam(pdfImp.M,pdfImp.opts.side);renderSpiele();};
   $('#pdfTeam').onchange=e=>{const t=e.target.value,r=erkenne(pdfImp.M,t);pdfImp.opts.team=t;if(r.sicher){pdfImp.opts.side=r.side;pdfImp.opts.sicher=true;}renderSpiele();};
@@ -961,16 +982,106 @@ function pdfBind(){
   $('#pdfClear').onclick=()=>{pdfImp=null;pdfMsg='';renderSpiele();};
   $('#pdfImport').onclick=()=>{
     const pl=pdfPlan(),sp=pl.spiel;
-    const doppelt=db.spiele.find(x=>(sp.kennung&&x.kennung===sp.kennung)||(x.datum===sp.datum&&x.team===sp.team&&normTxt(x.gegner)===normTxt(sp.gegner)));
-    if(doppelt&&!confirm('Für dieses Datum und diesen Gegner gibt es schon ein Spiel. Trotzdem anlegen?'))return;
-    pl.neu.forEach(p=>db.spieler.push(p));
-    pl.gebErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.geburtsdatum)s.geburtsdatum=x.geb;});
-    pl.namenErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s){s.vorname=x.vor;s.nachname=x.nach;}});
-    pl.passErgaenzen.forEach(x=>{const s=kaderSpieler(x.id);if(s&&!s.passnummer)s.passnummer=x.pass;});
-    if(pl.club)db.verein=pl.club;db.lastTeam=sp.team;if(sp.liga&&sp.regel&&sp.regel!==90){db.regeln=db.regeln||{};db.regeln[sp.liga]=sp.regel;}
-    if(!sp.saison)sp.saison=saison(sp.datum);
-    normalizeGame(sp);db.spiele.push(sp);save();
+    if(findeDoppel(sp)&&!confirm('Für dieses Datum und diesen Gegner gibt es schon ein Spiel. Trotzdem anlegen?'))return;
+    pdfAnlegen(pl);
     pdfImp=null;pdfMsg='';showForm=false;editGame=false;openGame=sp.id;renderSpiele();
+  };
+}
+
+
+// ===== Mehrfachimport: viele PDFs auf einmal =====
+let mi=null;
+const kennungAusName=n=>{const m=String(n||'').match(/(\d{7,})/);return m?m[1]:'';};
+
+async function mehrLesen(files){
+  mi={busy:true,msg:'',items:[],fehler:[]};
+  const docs=[];
+  try{
+    for(let i=0;i<files.length;i++){
+      const f=files[i];
+      mi.msg=`Lese Datei ${i+1} von ${files.length} …`;renderSpiele();
+      try{
+        const seiten=await pdfSeitenLesen(f);
+        if(!seiten.some(x=>x.items.length>20))throw new Error('kein lesbarer Text (Scan?)');
+        const d=parseDokument(seiten);
+        docs.push({name:f.name,hint:kennungAusName(f.name),doc:d});
+      }catch(err){mi.fehler.push(`„${f.name}“: ${err.message}`);}
+    }
+    // zu Spielen gruppieren: Kennung (aus Spielbericht bzw. Dateiname), sonst Spiel-Nr. + Datum
+    const gruppen=[];
+    const sbs=docs.filter(d=>d.doc.art==='sb'),pbs=docs.filter(d=>d.doc.art==='pb');
+    sbs.forEach(d=>gruppen.push({key:d.doc.meta.kennung||d.hint,docs:[d]}));
+    const unbekannt=[];
+    pbs.forEach(d=>{
+      let g=d.hint&&gruppen.find(x=>x.key&&x.key===d.hint&&!x.docs.some(y=>y.doc.art==='pb'));
+      if(!g)g=gruppen.find(x=>!x.docs.some(y=>y.doc.art==='pb')&&x.docs[0].doc.meta.datum===d.doc.meta.datum&&String(x.docs[0].doc.meta.spielNr)===String(d.doc.meta.spielNr)&&normTxt(x.docs[0].doc.seiten.heim.name).slice(0,6)===normTxt(d.doc.seiten.heim.name).slice(0,6));
+      if(g)g.docs.push(d);else gruppen.push({key:d.hint,docs:[d]});
+    });
+    mi.items=gruppen.map(g=>({docs:g.docs})).sort((a,b)=>String(a.docs[0].doc.meta.datum||'').localeCompare(String(b.docs[0].doc.meta.datum||'')));
+    mi.items.forEach(miBewerte);
+    mi.msg='';
+  }catch(err){mi.msg='Fehler: '+err.message;}
+  mi.busy=false;renderSpiele();
+}
+
+// Status eines Spiels bestimmen (ohne etwas zu speichern)
+function miBewerte(it){
+  it.fehler='';it.warn=[];it.use=false;it.dup=false;
+  try{
+    const arten=it.docs.map(d=>d.doc.art);
+    it.M=zusammenfuehren(it.docs.map(d=>d.doc));
+    if(!it.M.abgleich.ok){it.fehler='Berichte passen nicht zusammen: '+it.M.abgleich.diff.join('; ');return;}
+    if(!it.M.meta.datum||!it.M.seiten.heim.name||!it.M.seiten.gast.name){it.fehler='Nicht lesbar.';return;}
+    if(!it.opts){const e=erkenne(it.M);it.opts={side:e.side,team:e.team,sicher:e.sicher,kat:'',alle:true};}
+    const pl=erstellePlan(it.M,it.opts,{spieler:db.spieler,verein:db.verein,regeln:db.regeln},uid),g=pl.spiel;
+    it.g=g;it.warn=pl.warn.slice();
+    it.erg=`${it.M.meta.ergHeim??'?'}:${it.M.meta.ergGast??'?'}`;
+    it.dup=!!findeDoppel(g);
+    if(!arten.includes('pb'))it.warn.unshift('Pressebericht fehlt – keine Torschützen.');
+    if(!arten.includes('sb'))it.warn.unshift('Spielbericht fehlt – keine Aufstellung und Wechsel.');
+    it.use=!it.dup&&it.opts.sicher&&arten.includes('pb')&&arten.includes('sb');
+  }catch(err){it.fehler=err.message;}
+}
+
+function miHtml(){
+  let h=`<div class="card"><b>Mehrfachimport</b>`;
+  if(mi.busy)return h+`<div class="m field">${esc(mi.msg)}</div></div>`;
+  if(mi.msg)h+=`<div class="warnbox field">${esc(mi.msg)}</div>`;
+  if(mi.fehler.length)h+=`<div class="warnbox field">${mi.fehler.map(x=>'• '+esc(x)).join('<br>')}</div>`;
+  const n=mi.items.filter(i=>i.use).length;
+  h+=`<div class="m field">${mi.items.length} Spiele erkannt. Die Spiele werden nach Datum importiert und als „ungeprüft“ markiert.</div>`;
+  mi.items.forEach((it,i)=>{
+    if(it.fehler){h+=`<div class="mi-r mi-bad"><b>${esc(it.docs.map(d=>d.name).join(' + '))}</b><div class="m">⚠ ${esc(it.fehler)}</div></div>`;return;}
+    const M=it.M,g=it.g;
+    const chip=it.dup?'<span class="ug-b">bereits vorhanden</span>':(it.warn.length?'<span class="ug-b">⚠ prüfen</span>':'<span class="gp-b">✓ bereit</span>');
+    h+=`<div class="mi-r"><label class="mi-t"><input type="checkbox" data-mi="${i}" ${it.use?'checked':''} style="width:auto"><span><b>${esc(M.seiten.heim.name)}</b> – <b>${esc(M.seiten.gast.name)}</b> <span class="mi-e">${esc(it.erg)}</span></span></label>
+      <div class="m">${dDE(M.meta.datum)}${M.meta.liga?' · '+esc(M.meta.liga):''} · ${chip}${it.opts.sicher?` · ${esc((db.teams.find(t=>t.id===it.opts.team)||{}).name||'')}`:''}</div>
+      ${it.opts.sicher?'':`<div class="warnbox field">Mannschaft nicht eindeutig erkannt. Welche Seite ist deine? <select data-mi-side="${i}"><option value="heim" ${it.opts.side==='heim'?'selected':''}>Heim: ${esc(M.seiten.heim.name)}</option><option value="gast" ${it.opts.side==='gast'?'selected':''}>Gast: ${esc(M.seiten.gast.name)}</option></select> <select data-mi-team="${i}">${db.teams.map(t=>`<option value="${t.id}" ${t.id===it.opts.team?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>`}
+      ${it.warn.length?`<div class="m" style="color:#8a5a00">${it.warn.map(w=>'• '+esc(w)).join('<br>')}</div>`:''}</div>`;
+  });
+  h+=`<div class="row field"><button class="b" id="miGo" ${n?'':'disabled'}>${n} Spiele importieren</button><button class="b s" id="miClear">Abbrechen</button></div></div>`;
+  return h;
+}
+
+function miBind(){
+  if(mi.busy)return;
+  document.querySelectorAll('[data-mi]').forEach(c=>c.onchange=()=>{mi.items[+c.dataset.mi].use=c.checked;renderSpiele();});
+  const neuWahl=i=>{const it=mi.items[i];it.opts.sicher=true;const u=it.use;miBewerte(it);it.use=u||!it.dup;renderSpiele();};
+  document.querySelectorAll('[data-mi-side]').forEach(c=>c.onchange=()=>{const it=mi.items[+c.dataset.miSide];it.opts.side=c.value;it.opts.team=autoTeam(it.M,c.value);neuWahl(+c.dataset.miSide);});
+  document.querySelectorAll('[data-mi-team]').forEach(c=>c.onchange=()=>{const it=mi.items[+c.dataset.miTeam];it.opts.team=c.value;neuWahl(+c.dataset.miTeam);});
+  $('#miClear').onclick=()=>{mi=null;renderSpiele();};
+  $('#miGo').onclick=()=>{
+    let ok=0,skip=0;const rest=[];
+    // nacheinander, jeweils mit dem aktuellen Kader (Spieler aus früheren Spielen werden über die Passnummer wiedererkannt)
+    mi.items.filter(i=>i.use&&!i.fehler).forEach(it=>{
+      const pl=erstellePlan(it.M,it.opts,{spieler:db.spieler,verein:db.verein,regeln:db.regeln},uid);
+      if(findeDoppel(pl.spiel)){skip++;return;}
+      pdfAnlegen(pl);ok++;
+    });
+    mi.items.forEach(it=>{if(!it.use||it.fehler)rest.push(it);});
+    gfPr='un';gfSaison='alle';gfTeam='alle';gfKat='alle';
+    mi=null;pdfImp=null;pdfMsg=`${ok} Spiele importiert${skip?`, ${skip} als Duplikat übersprungen`:''}${rest.length?`, ${rest.length} nicht importiert`:''}. Die neuen Spiele sind ungeprüft (Filter „Nur ungeprüfte“ ist aktiv).`;
+    renderSpiele();
   };
 }
 
