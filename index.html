@@ -68,7 +68,8 @@ details.card>summary::after{content:"▾";float:right;color:var(--m)}
 .pn .badge{margin:0 0 0 6px;font-size:11px;padding:1px 5px}
 .pe{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:46%}
 .ev{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:600;background:#eef2f5;border-radius:10px;padding:2px 7px;white-space:nowrap}
-.ev.goal,.ev.in{background:#e1f3e6;color:#1d6a35}
+.ev.goal{background:#dcebfa;color:#1769aa}
+.ev.in{background:#e1f3e6;color:#1d6a35}
 .ev.out{background:#fbe5e2;color:#a3362e}
 .kt{display:inline-block;width:9px;height:13px;border-radius:2px;background:#f5c518}
 .kt.big{width:14px;height:19px;border-radius:3px}
@@ -171,6 +172,9 @@ a.plink{color:var(--g);font-weight:600;text-decoration:none;cursor:pointer}
 .ms>summary{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .ms>summary::after{float:none;flex:none}
 .mst{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+tr.rz.win td{background:#e7f5ea}tr.rz.loss td{background:#fbebea}tr.rz.draw td{background:#e8f0fa}
+tr.rz td:first-child{border-left:4px solid transparent}tr.rz.win td:first-child{border-left-color:#4aa564}tr.rz.loss td:first-child{border-left-color:#d9605a}tr.rz.draw td:first-child{border-left-color:#1769aa}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1620,8 +1624,8 @@ function profilHtml(id,spiele){
   const ta=Object.entries(P.torarten),gr=Object.entries(P.gruende);
   if(ta.length||gr.length)h+=`<div class="card">${ta.length?`<b>Tore nach Art</b><div class="chipsrow">${ta.map(([a,c])=>`<span class="ev goal">⚽ ${esc(a)} ${c}</span>`).join('')}</div>`:''}
     ${gr.length?`<b style="display:block;margin-top:10px">Karten nach Grund</b><div class="chipsrow">${gr.map(([a,c])=>`<span class="ev">${esc(a)} ${c}</span>`).join('')}</div>`:''}</div>`;
-  h+=`<details class="card"><summary><b>Alle Spiele als Tabelle</b></summary><div style="overflow-x:auto"><table><tr><th>Datum</th><th>Spiel</th><th>Erg.</th><th>Rolle</th><th>Min n/b</th><th>Tore</th><th>Karten</th></tr>
-    ${P.rows.slice().reverse().map(({g,e})=>`<tr><td>${dDE(g.datum)}</td><td>${esc(paarung(g))}</td><td>${ergAnz(g)}</td><td>${e?(e.start?'Start':'Ein '+mn(e.ein)):'–'}</td><td>${e?e.netto+' / '+e.brutto:'–'}</td><td>${e?e.tore.length:''}</td><td>${e?e.karten.map(k=>k.art).join(', '):''}</td></tr>`).join('')}</table></div></details>`;
+  h+=`<details class="card"><summary><b>Spiele mit Einsatz im Kader</b></summary><div style="overflow-x:auto"><table><tr><th>Datum</th><th>Spiel</th><th>Erg.</th><th>Rolle</th><th>Min n/b</th><th>Tore</th><th>Karten</th></tr>
+    ${P.rows.filter(({g,e})=>e||(g.ersatzbank||[]).some(p=>p.spieler===id)).reverse().map(({g,e})=>`<tr class="rz ${ausgang(g)}"><td>${dDE(g.datum)}</td><td>${esc(paarung(g))}</td><td>${ergAnz(g)}</td><td>${e?(e.start?'Start':'Ein '+mn(e.ein)):'Bank'}</td><td>${e?e.netto+' / '+e.brutto:'–'}</td><td>${e?e.tore.length:''}</td><td>${e?e.karten.map(k=>k.art).join(', '):''}</td></tr>`).join('')}</table></div></details>`;
   return h;
 }
 
