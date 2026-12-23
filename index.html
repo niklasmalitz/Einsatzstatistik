@@ -177,6 +177,9 @@ tr.rz.win td{background:#e7f5ea}tr.rz.loss td{background:#fbebea}tr.rz.draw td{b
 tr.rz td:first-child{border-left:4px solid transparent}tr.rz.win td:first-child{border-left-color:#4aa564}tr.rz.loss td:first-child{border-left-color:#d9605a}tr.rz.draw td:first-child{border-left-color:#1769aa}
 
 .ev.ast{background:#fff1e0;color:#a65200}
+
+.badge.role.r-TW,.badge.role.r-ETW{background:#ece6f8;color:#5a3a9a}
+.badge.role.r-C{background:#d9f2ef;color:#0f6b64}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1038,9 +1041,14 @@ function spielerHistorie(id){
     sp.map(({g,e})=>{
       const rolle=e.start?'Startelf':'Eingewechselt '+mn(e.ein);
       const aus=e.aus!==null?' · Ausgewechselt '+mn(e.aus):'';
-      const ev=e.tore.map(t=>`<span class="ev goal">⚽ ${mn(t.minute)}${t.art&&t.art!=='Tor'?' '+esc(t.art):''}</span>`).join('')+
-        e.vorlagen.map(t=>`<span class="ev ast">🅰 ${mn(t.minute)}</span>`).join('')+
-        e.karten.map(c=>`<span class="ev"><span class="kt ${kt(c.art)}"></span>${mn(c.minute)}${c.grund?' '+esc(c.grund):''}</span>`).join('');
+      const cl=[];
+      if(e.ein!==null)cl.push({m:+e.ein,pr:0,h:`<span class="ev in">↑ ${mn(e.ein)}</span>`});
+      e.tore.forEach(t=>cl.push({m:+t.minute,pr:1,h:`<span class="ev goal">⚽ ${mn(t.minute)}${t.art&&t.art!=='Tor'?' '+esc(t.art):''}</span>`}));
+      e.vorlagen.forEach(t=>cl.push({m:+t.minute,pr:1,h:`<span class="ev ast">🅰 ${mn(t.minute)}</span>`}));
+      e.karten.forEach(c=>cl.push({m:+c.minute,pr:2,h:`<span class="ev"><span class="kt ${kt(c.art)}"></span>${mn(c.minute)}${c.grund?' '+esc(c.grund):''}</span>`}));
+      if(e.aus!==null)cl.push({m:+e.aus,pr:3,h:`<span class="ev out">↓ ${mn(e.aus)}</span>`});
+      cl.sort((a,b)=>a.m-b.m||a.pr-b.pr);
+      const ev=cl.map(c=>c.h).join('');
       return `<div class="kg ${ausgang(g)}" data-gg="${g.id}"><div class="kg1"><span>${dDE(g.datum)} · ${esc(paarung(g))}</span><b>${ergebnis(g)}</b></div>
         <div class="m">${esc(g.kategorie)} · ${rolle}${aus}</div>
         <div class="m">Spielzeit <b>${e.brutto}</b> Min brutto · <b>${e.netto}</b> Min netto</div>${ev?`<div class="kge">${ev}</div>`:''}</div>`;
@@ -1179,7 +1187,7 @@ function aufDemPlatz(startelf,wechsel,minute){
 function gName(g,id){const s=g.gegnerDaten.spieler.find(p=>p.id===id);return s?voll(s):'?';}
 function roleBadges(rolle){
   if(!rolle)return '';
-  return rolle.split('/').filter(Boolean).map(r=>`<span class="badge role">${esc(r)}</span>`).join('');
+  return rolle.split('/').filter(Boolean).map(r=>`<span class="badge role r-${esc(String(r).trim())}">${esc(r)}</span>`).join('');
 }
 
 function alterDez(dob,datum){
@@ -1261,11 +1269,13 @@ function ereignisse(g,seite,p){
 }
 function spielerZeile(g,seite,p,o){
   const nm=seite==='eigen'?name(p.spieler):gName(g,p.spieler),nmH=nameH(g,seite==='eigen',p.spieler),ev=ereignisse(g,seite,p),chips=[];
-  ev.tore.forEach(t=>chips.push(`<span class="ev goal">⚽ ${mn(t.minute)}</span>`));
-  ev.vorl.forEach(t=>chips.push(`<span class="ev ast">🅰 ${mn(t.minute)}</span>`));
-  ev.karten.forEach(k=>chips.push(`<span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span>`));
-  if(ev.in_)chips.push(`<span class="ev in">↑ ${mn(ev.in_.minute)}</span>`);
-  if(ev.out)chips.push(`<span class="ev out">↓ ${mn(ev.out.minute)}</span>`);
+  const add=(m,pr,h)=>chips.push({m:+m||0,pr,h});
+  if(ev.in_)add(ev.in_.minute,0,`<span class="ev in">↑ ${mn(ev.in_.minute)}</span>`);
+  ev.tore.forEach(t=>add(t.minute,1,`<span class="ev goal">⚽ ${mn(t.minute)}</span>`));
+  ev.vorl.forEach(t=>add(t.minute,1,`<span class="ev ast">🅰 ${mn(t.minute)}</span>`));
+  ev.karten.forEach(k=>add(k.minute,2,`<span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span>`));
+  if(ev.out)add(ev.out.minute,3,`<span class="ev out">↓ ${mn(ev.out.minute)}</span>`);
+  chips.sort((a,b)=>a.m-b.m||a.pr-b.pr);
   const nichtEingesetzt=o.bank&&!ev.in_;
   const sp=seite==='eigen'?kaderSpieler(p.spieler):g.gegnerDaten.spieler.find(x=>x.id===p.spieler);
   const geb=sp&&sp.geburtsdatum,al=geb?alterDez(geb,g.datum):null;
@@ -1273,7 +1283,7 @@ function spielerZeile(g,seite,p,o){
   const hat=(p.rolle||'').split('/');
   const rollen=o.edit?`<div class="rl">${['C','TW','ETW'].map(r=>`<button class="rb ${hat.includes(r)?'on':''}" data-role="${lk}|${p.spieler}|${r}">${r}</button>`).join('')}</div>`:'';
   return `<div class="pl ${nichtEingesetzt?'dim':''} ${o.edit?'ed':''}"><span class="nr">${esc(p.nr||'–')}</span>
-    <span class="pn"><span class="pn1">${nmH}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}${al===null?'':` · ${al.toFixed(2).replace('.',',')} J.`}</span>`:''}</span><span class="pe">${chips.join('')}</span>
+    <span class="pn"><span class="pn1">${nmH}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}${al===null?'':` · ${al.toFixed(2).replace('.',',')} J.`}</span>`:''}</span><span class="pe">${chips.map(c=>c.h).join('')}</span>
     ${o.edit?`<button class="b s xbtn" ${o.attr}="${p.spieler}">×</button>`:''}${rollen}</div>`;
 }
 
