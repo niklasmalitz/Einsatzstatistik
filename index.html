@@ -194,12 +194,16 @@ tr.rz td:first-child{border-left:4px solid transparent}tr.rz.win td:first-child{
 .gsel{margin-top:4px;font-size:13px;padding:4px 6px;max-width:100%}
 header{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 header .ver{font-size:11px;opacity:.8;white-space:nowrap}
+
+tr.rzx{cursor:pointer}.car{display:inline-block;width:12px;color:#5b6b78}
+tr.rzd td{padding:6px 10px 10px 22px}.rzl{display:flex;flex-direction:column;gap:5px;font-size:13px}
+tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw td{background:#e8f0fa}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.0 · 24.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.1 · 24.12.2026</span></header>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -1878,8 +1882,17 @@ function profilHtml(id,spiele){
   const ta=Object.entries(P.torarten),gr=Object.entries(P.gruende);
   if(ta.length||gr.length)h+=`<div class="card">${ta.length?`<b>Tore nach Art</b><div class="chipsrow">${ta.map(([a,c])=>`<span class="ev goal">⚽ ${esc(a)} ${c}</span>`).join('')}</div>`:''}
     ${gr.length?`<b style="display:block;margin-top:10px">Karten nach Grund</b><div class="chipsrow">${gr.map(([a,c])=>`<span class="ev">${esc(a)} ${c}</span>`).join('')}</div>`:''}</div>`;
-  h+=`<details class="card"><summary><b>Spiele mit Einsatz im Kader</b></summary><div style="overflow-x:auto"><table><tr><th>Datum</th><th>Spiel</th><th>Erg.</th><th>Rolle</th><th>Min n/b</th><th>Tore</th><th>Vorl.</th><th>Karten</th></tr>
-    ${P.rows.slice().reverse().map(({g,e})=>`<tr class="rz ${ausgang(g)}"><td>${dDE(g.datum)}</td><td>${esc(paarung(g))}</td><td>${ergAnz(g)}</td><td>${e?(e.start?'Start':'Ein '+mn(e.ein)):'Bank'}</td><td>${e?e.netto+' / '+e.brutto:'–'}</td><td>${e?e.tore.length:''}</td><td>${e?e.vorlagen.length:''}</td><td>${e?e.karten.map(k=>k.art).join(', '):''}</td></tr>`).join('')}</table></div></details>`;
+  h+=`<details class="card"><summary><b>Spiele mit Einsatz im Kader</b> <span class="m" style="display:block;font-weight:400">Tippe auf ein Spiel mit ▸ für Tore, Vorlagen und Karten</span></summary><div style="overflow-x:auto"><table><tr><th>Datum</th><th>Spiel</th><th>Erg.</th><th>Rolle</th><th>Min n/b</th><th>Tore</th><th>Vorl.</th><th>Karten</th></tr>
+    ${P.rows.slice().reverse().map(({g,e})=>{
+      const ev=e?[
+        ...e.tore.map(t=>({m:+t.minute,h:`<span class="ev goal">⚽ ${mn(t.minute)}</span> ${esc(t.art||'Tor')}${t.assist&&kaderSpieler(t.assist)?` · Vorlage: ${esc(nm2(kaderSpieler(t.assist)))}`:(t.assistName?` · Vorlage: ${esc(t.assistName)}`:'')}`})),
+        ...e.vorlagen.map(t=>({m:+t.minute,h:`<span class="ev ast">🅰 ${mn(t.minute)}</span> Vorlage zum Tor von ${esc(t.spieler&&kaderSpieler(t.spieler)?nm2(kaderSpieler(t.spieler)):(t.spielerName||'?'))}${t.art&&t.art!=='Tor'?' ('+esc(t.art)+')':''}`})),
+        ...e.karten.map(k=>({m:+k.minute,h:`<span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span> ${esc(k.art)}${k.grund?' · '+esc(k.grund):''}`}))
+      ].sort((a,b)=>a.m-b.m):[];
+      const kz=e?e.karten.map(k=>k.art).join(', '):'';
+      return `<tr class="rz ${ausgang(g)} ${ev.length?'rzx':''}" ${ev.length?`data-x="${g.id}"`:''}><td>${ev.length?'<span class="car">▸</span> ':''}${dDE(g.datum)}</td><td>${esc(paarung(g))}</td><td>${ergAnz(g)}</td><td>${e?(e.start?'Start':'Ein '+mn(e.ein)):'Bank'}</td><td>${e?e.netto+' / '+e.brutto:'–'}</td><td>${e?e.tore.length:''}</td><td>${e?e.vorlagen.length:''}</td><td>${kz}</td></tr>`
+      +(ev.length?`<tr class="rzd ${ausgang(g)}" data-d="${g.id}" hidden><td colspan="8"><div class="rzl">${ev.map(x=>`<div>${x.h}</div>`).join('')}<a class="plink" data-gg="${g.id}">Spiel öffnen ›</a></div></td></tr>`:'');
+    }).join('')}</table></div></details>`;
   return h;
 }
 
@@ -2010,6 +2023,7 @@ function renderStats(){
     else if(stTab==='karten')B.innerHTML=kartenHtml(spiele);
     else if(stTab==='bilanz')B.innerHTML=bilanzHtml(spiele);
     else if(stTab==='gegner')B.innerHTML=gegnerHtml(spiele);
+    B.querySelectorAll('tr[data-x]').forEach(r=>r.onclick=()=>{const d=B.querySelector(`tr[data-d="${r.dataset.x}"]`);if(!d)return;d.hidden=!d.hidden;const c=r.querySelector('.car');if(c)c.textContent=d.hidden?'▸':'▾';});
     B.querySelectorAll('[data-prof]').forEach(l=>l.onclick=()=>{stProfil=l.dataset.prof;inhalt();scrollTo(0,0);});
     B.querySelectorAll('[data-seite]').forEach(b=>b.onclick=()=>{stSeite=b.dataset.seite;inhalt();});
     B.querySelectorAll('[data-gg]').forEach(x=>x.onclick=()=>{openGame=x.dataset.gg;editGame=false;show('spiele');});
