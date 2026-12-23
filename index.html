@@ -180,6 +180,11 @@ tr.rz td:first-child{border-left:4px solid transparent}tr.rz.win td:first-child{
 
 .badge.role.r-TW,.badge.role.r-ETW{background:#ece6f8;color:#5a3a9a}
 .badge.role.r-C{background:#d9f2ef;color:#0f6b64}
+
+.okbox{background:#e7f5ea;border:1px solid #9fd2ac;border-radius:8px;padding:8px 10px;font-size:13px;color:#1d6a35;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.pbox{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.gp-b{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#1d6a35;background:#d6eedc;border-radius:8px;padding:1px 6px;white-space:nowrap}
+.ug-b{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#8a5a00;background:#ffe9a8;border:1px solid #efc44f;border-radius:8px;padding:1px 6px;white-space:nowrap}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -275,7 +280,7 @@ const teamName=id=>(db.teams.find(t=>t.id===id)||{name:'?'}).name;
 const nachSort=(x,y)=>x.nachname.localeCompare(y.nachname)||x.vorname.localeCompare(y.vorname);
 
 let view='spiele',openGame=null;
-let showForm=false,gfSaison='alle',gfTeam='alle',gfKat='alle';
+let showForm=false,gfSaison='alle',gfTeam='alle',gfKat='alle',gfPr='alle';
 let importDraft=null,importStatus='';
 let csvParsed=null,csvSeite='H',csvAutoAdd=true,csvStatus='';
 let pdfImp=null,pdfMsg='',editGame=false;
@@ -1093,7 +1098,7 @@ function renderSpiele(){
   const saisons=[...new Set(db.spiele.map(spielSaison))].sort().reverse();
   if(gfSaison!=='alle'&&!saisons.includes(gfSaison))gfSaison='alle';
   if(gfTeam!=='alle'&&!db.teams.some(t=>t.id===gfTeam))gfTeam='alle';
-  const liste=db.spiele.filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam)&&(gfKat==='alle'||g.kategorie===gfKat)).sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
+  const liste=db.spiele.filter(g=>(gfSaison==='alle'||spielSaison(g)===gfSaison)&&(gfTeam==='alle'||g.team===gfTeam)&&(gfKat==='alle'||g.kategorie===gfKat)&&(gfPr==='alle'||(gfPr==='ok')===!!g.geprueft)).sort((x,y)=>(y.datum+y.zeit).localeCompare(x.datum+x.zeit));
 
   const pdfCard=pdfKarteHtml();
 
@@ -1132,12 +1137,13 @@ function renderSpiele(){
     <select id="gfs"><option value="alle">Alle Saisons</option>${saisons.map(s=>`<option value="${esc(s)}" ${s===gfSaison?'selected':''}>${esc(s)}</option>`).join('')}</select>
     <select id="gft"><option value="alle">Alle Mannschaften</option>${db.teams.map(t=>`<option value="${t.id}" ${t.id===gfTeam?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
     <button class="b plus" id="plus">${showForm?'×':'+'}</button>
-  </div><div class="field"><select id="gfk"><option value="alle">Alle Spielarten</option>${KATEGORIEN.map(k=>`<option ${k===gfKat?'selected':''}>${k}</option>`).join('')}</select></div><div class="m field">${liste.length} von ${db.spiele.length} Spielen</div></div>`+formular+
-  (liste.length?liste.map(g=>`<div class="card row ${ausgang(g)}" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${dDE(g.datum)} um ${g.zeit} Uhr${g.liga?' · '+esc(g.liga):''}</div></div><div style="text-align:right"><b>${ergebnis(g)}</b>${hzKlein(g)}</div><span>›</span></div>`).join(''):'<div class="m" style="text-align:center;padding:16px">Keine Spiele in dieser Auswahl</div>');
+  </div><div class="field"><select id="gfk"><option value="alle">Alle Spielarten</option>${KATEGORIEN.map(k=>`<option ${k===gfKat?'selected':''}>${k}</option>`).join('')}</select></div><div class="field"><select id="gfp"><option value="alle">Alle Prüfstatus</option><option value="un" ${gfPr==='un'?'selected':''}>Nur ungeprüfte</option><option value="ok" ${gfPr==='ok'?'selected':''}>Nur geprüfte</option></select></div><div class="m field">${liste.length} von ${db.spiele.length} Spielen</div></div>`+formular+
+  (liste.length?liste.map(g=>`<div class="card row ${ausgang(g)}" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${dDE(g.datum)} um ${g.zeit} Uhr${g.liga?' · '+esc(g.liga):''}</div>${g.geprueft?'<span class="gp-b">✓ geprüft</span>':'<span class="ug-b">⚠ ungeprüft</span>'}</div><div style="text-align:right"><b>${ergebnis(g)}</b>${hzKlein(g)}</div><span>›</span></div>`).join(''):'<div class="m" style="text-align:center;padding:16px">Keine Spiele in dieser Auswahl</div>');
 
   $('#plus').onclick=()=>{showForm=!showForm;renderSpiele();};
   $('#gfs').onchange=e=>{gfSaison=e.target.value;renderSpiele();};
   $('#gft').onchange=e=>{gfTeam=e.target.value;renderSpiele();};
+  $('#gfp').onchange=e=>{gfPr=e.target.value;renderSpiele();};
   $('#gfk').onchange=e=>{gfKat=e.target.value;renderSpiele();};
 
   if(showForm){
@@ -1413,12 +1419,16 @@ function renderSpiel(id){
 
   const unvoll=[...new Set(g.startelf.concat(g.ersatzbank).map(p=>p.spieler))].map(kaderSpieler).filter(s=>s&&unvollstaendig(s));
   const unvollBox=unvoll.length?`<div class="warnbox">⚠ ${unvoll.length} Spieler dieser Aufstellung ${unvoll.length===1?'braucht':'brauchen'} noch Namen oder Geburtsdatum: ${unvoll.map(s=>esc(s.vorname+' '+s.nachname)).join(', ')}. <button class="b s" id="fixk" style="margin-top:6px">Im Kader ergänzen</button></div>`:'';
-  a.innerHTML=kopf+unvollBox+toreCard+kartenCard+teamCard(heim)+teamCard(!heim)+offCard+srCard+bemCard+(edit?`<div class="card"><button class="b d" id="gdel">Spiel löschen</button></div>`:'');
+  const pruefBox=g.geprueft?`<div class="okbox"><span>✓ <b>Geprüft</b>${g.geprueftAm?' am '+dDE(g.geprueftAm):''}</span><button class="b s" id="gpr0">Zurücknehmen</button></div>`:`<div class="warnbox pbox"><span>⚠ <b>Ungeprüft</b> – Daten noch nicht kontrolliert</span><button class="b" id="gpr1">Als geprüft markieren</button></div>`;
+  a.innerHTML=kopf+pruefBox+unvollBox+toreCard+kartenCard+teamCard(heim)+teamCard(!heim)+offCard+srCard+bemCard+(edit?`<div class="card"><button class="b d" id="gdel">Spiel löschen</button></div>`:'');
 
   const fk=$('#fixk');if(fk)fk.onclick=()=>{kaderFokus=unvoll[0].id;show('kader');};
   a.querySelectorAll('details[data-sec]').forEach(d=>d.addEventListener('toggle',()=>{klapp[d.dataset.sec]=d.open;}));
   const neu=()=>{save();renderSpiel(id);};
   $('#zur').onclick=()=>{openGame=null;editGame=false;renderSpiele();};
+  const pr=(v)=>{g.geprueft=v;g.geprueftAm=v?new Date().toISOString().slice(0,10):'';save();renderSpiel(id);};
+  if($('#gpr1'))$('#gpr1').onclick=()=>pr(true);
+  if($('#gpr0'))$('#gpr0').onclick=()=>pr(false);
   $('#edt').onclick=()=>{editGame=!editGame;renderSpiel(id);};
   if(!edit)return;
   a.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{
