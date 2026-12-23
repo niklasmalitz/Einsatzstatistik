@@ -142,6 +142,9 @@ details.ks>summary{padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .kr.kr-w{border-left:3px solid #e0a030;padding-left:8px;background:#fffaf0}
 .kr-b{margin-left:8px;font-size:11px;font-weight:700;color:#a06a00;background:#fdeccc;border-radius:8px;padding:1px 6px;white-space:nowrap}
 .kr-f .kader-vn,.kr-f .kader-nn{flex:1 1 0}
+
+.ez .tx .nm{font-weight:400}
+.ez .tx .nm b,.pn1 b,.wz .ln b{font-weight:700}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -684,6 +687,7 @@ function erstellePlan(M,opts,db,neueId){
     const label=ownGoal?`${nm} (Eigentor)`:nm;
     const zaehltFuerEigen=own?!ownGoal:ownGoal;
     const eintrag={seite:zaehltFuerEigen?'eigen':'gegner',spieler:null,spielerName:label,nr:String(t.nr),minute:t.min,art:toreArt(t.art)};
+    if(r){eintrag.vor=r.p.vor;eintrag.nach=r.p.nach;}
     if(own&&!ownGoal&&r&&bekannt(r)){eintrag.spieler=r.id;eintrag.spielerName=nm;}
     tore.push(eintrag);
   });
@@ -694,11 +698,11 @@ function erstellePlan(M,opts,db,neueId){
   S.karten.forEach(k=>{
     const r=byNr[k.nr];
     if(!r){warn.push(`Karte (${k.min}.) für Nr. ${k.nr} konnte nicht zugeordnet werden.`);return;}
-    karten.push({seite:'eigen',spieler:bekannt(r)?r.id:null,spielerName:vollName(r.p),nr:nrS(r),art:k.art,minute:k.min,grund:grundAus(k.txt,r)});
+    karten.push({seite:'eigen',spieler:bekannt(r)?r.id:null,spielerName:vollName(r.p),nr:nrS(r),art:k.art,minute:k.min,grund:grundAus(k.txt,r),vor:r.p.vor,nach:r.p.nach});
   });
   G.karten.forEach(k=>{
     const r=gByNr[k.nr];
-    karten.push({seite:'gegner',spieler:null,spielerName:r?vollName(r.p):'Nr. '+k.nr,nr:String(k.nr),art:k.art,minute:k.min,grund:grundAus(k.txt,r)});
+    karten.push({seite:'gegner',spieler:null,spielerName:r?vollName(r.p):'Nr. '+k.nr,nr:String(k.nr),art:k.art,minute:k.min,grund:grundAus(k.txt,r),vor:r?r.p.vor:undefined,nach:r?r.p.nach:undefined});
   });
   karten.sort((a,b)=>a.minute-b.minute);
 
@@ -1193,6 +1197,18 @@ function nrVon(g,x){
 }
 const klapp={};
 const op=(k,dflt=true)=>(k in klapp?klapp[k]:dflt)?'open':'';
+// Anzeige „Nachname (fett), Vorname“
+const nameParts=(vor,nach)=>`<b>${esc(nach)}</b>${vor?', '+esc(vor):''}`;
+function nameH(g,own,id){const s=own?kaderSpieler(id):g.gegnerDaten.spieler.find(p=>p.id===id);return s?nameParts(s.vorname,s.nachname):'?';}
+function freiH(x){
+  if(x.spieler){const s=kaderSpieler(x.spieler);if(s)return nameParts(s.vorname,s.nachname);}
+  let vor=x.vor,nach=x.nach;
+  if(nach===undefined){
+    const t=String(x.spielerName||'?').replace(/\s*\(Eigentor\)\s*$/,''),i=t.lastIndexOf(' ');
+    if(i>0){vor=t.slice(0,i);nach=t.slice(i+1);}else{vor='';nach=t;}
+  }
+  return nameParts(vor,nach);
+}
 function toreName(t){return t.spieler?name(t.spieler):(t.spielerName||'?');}
 function kartenName(k){return k.spieler?name(k.spieler):(k.spielerName||'?');}
 
@@ -1206,7 +1222,7 @@ function ereignisse(g,seite,p){
   };
 }
 function spielerZeile(g,seite,p,o){
-  const nm=seite==='eigen'?name(p.spieler):gName(g,p.spieler),ev=ereignisse(g,seite,p),chips=[];
+  const nm=seite==='eigen'?name(p.spieler):gName(g,p.spieler),nmH=nameH(g,seite==='eigen',p.spieler),ev=ereignisse(g,seite,p),chips=[];
   ev.tore.forEach(t=>chips.push(`<span class="ev goal">⚽ ${mn(t.minute)}</span>`));
   ev.karten.forEach(k=>chips.push(`<span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span>`));
   if(ev.in_)chips.push(`<span class="ev in">↑ ${mn(ev.in_.minute)}</span>`);
@@ -1218,7 +1234,7 @@ function spielerZeile(g,seite,p,o){
   const hat=(p.rolle||'').split('/');
   const rollen=o.edit?`<div class="rl">${['C','TW','ETW'].map(r=>`<button class="rb ${hat.includes(r)?'on':''}" data-role="${lk}|${p.spieler}|${r}">${r}</button>`).join('')}</div>`:'';
   return `<div class="pl ${nichtEingesetzt?'dim':''} ${o.edit?'ed':''}"><span class="nr">${esc(p.nr||'–')}</span>
-    <span class="pn"><span class="pn1">${esc(nm)}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}${al===null?'':` · ${al.toFixed(2).replace('.',',')} J.`}</span>`:''}</span><span class="pe">${chips.join('')}</span>
+    <span class="pn"><span class="pn1">${nmH}${roleBadges(p.rolle)}</span>${geb?`<span class="gb">${dDE(geb)}${al===null?'':` · ${al.toFixed(2).replace('.',',')} J.`}</span>`:''}</span><span class="pe">${chips.join('')}</span>
     ${o.edit?`<button class="b s xbtn" ${o.attr}="${p.spieler}">×</button>`:''}${rollen}</div>`;
 }
 
@@ -1268,10 +1284,10 @@ function renderSpiel(id){
   const bankAdd=edit?`<div class="row field"><input id="bnr" type="number" min="1" max="99" placeholder="Nr." style="width:76px"><select id="bsel"><option value="">Ersatzspieler wählen</option>${spielerOptionen(db.spieler.map(s=>s.id).filter(i=>!g.ersatzbank.some(x=>x.spieler===i)))}</select><button class="b" id="badd">+</button></div>`:'';
   // ---- Wechsel ----
   const wechselZeile=(w,i,own,attr)=>{
-    const n=x=>own?name(x):gName(g,x);
+    const n=x=>nameH(g,own,x);
     return `<div class="wz"><span class="min">${mn(w.minute)}</span><div class="sp">
-      <div class="ln out"><span class="ar">↓</span><span class="nr s">${esc(w.rausNr||'–')}</span>${esc(n(w.raus))}</div>
-      <div class="ln in"><span class="ar">↑</span><span class="nr s">${esc(w.reinNr||'–')}</span>${esc(n(w.rein))}</div></div>${X(attr,i)}</div>`;
+      <div class="ln out"><span class="ar">↓</span><span class="nr s">${esc(w.rausNr||'–')}</span><span>${n(w.raus)}</span></div>
+      <div class="ln in"><span class="ar">↑</span><span class="nr s">${esc(w.reinNr||'–')}</span><span>${n(w.rein)}</span></div></div>${X(attr,i)}</div>`;
   };
   const sortiert=arr=>arr.map((v,i)=>({v,i})).sort((x,y)=>(+x.v.minute)-(+y.v.minute));
   const wechselAdd=edit?`<div class="field"><select id="wr"><option value="">Wer geht raus? (auf dem Platz)</option>${[...jetzt].map(i=>`<option value="${i}">${esc((g.startelf.concat(g.ersatzbank).find(p=>p.spieler===i)||{}).nr?'#'+(g.startelf.concat(g.ersatzbank).find(p=>p.spieler===i)).nr+' ':'')}${esc(name(i))}</option>`).join('')}</select></div><div class="field"><select id="wi"><option value="">Wer kommt rein? (Ersatzbank)</option>${g.ersatzbank.filter(p=>!eingesetzt.has(p.spieler)).map(p=>`<option value="${p.spieler}">${p.nr?'#'+esc(p.nr)+' ':''}${esc(name(p.spieler))}</option>`).join('')}</select></div>
@@ -1285,7 +1301,7 @@ function renderSpiel(id){
     if(t.seite==='gegner')zG++;else zE++;
     const stand=vollstaendig?(heim?`${zE}:${zG}`:`${zG}:${zE}`):'';
     return `<div class="ez ${t.seite==='gegner'?'opp':''}"><span class="min">${mn(t.minute)}</span><span class="ic">⚽</span><span class="nr">${esc(nrVon(g,t)||'–')}</span>
-      <div class="tx"><b>${esc(toreName(t))}</b><div class="m">${t.seite==='gegner'?sieN:wirN}${t.art&&t.art!=='Tor'?` · <b>${esc(t.art)}</b>`:''}</div></div>
+      <div class="tx"><span class="nm">${freiH(t)}</span><div class="m">${t.seite==='gegner'?sieN:wirN}${t.art&&t.art!=='Tor'?` · <b>${esc(t.art)}</b>`:''}</div></div>
       <span class="stand">${stand}</span>${X('data-rt',i)}</div>`;
   }).join('');
   const toreAdd=edit?`<div class="row field"><select id="tside" style="width:120px"><option value="eigen">Eigen</option><option value="gegner">Gegner</option></select><input id="tnr" placeholder="Nr." style="width:72px"><select id="ts"><option value="">Kader-Torschütze</option>${spielerOptionen([...eingesetzt])}</select></div>
@@ -1295,7 +1311,7 @@ function renderSpiel(id){
 
   // ---- Karten ----
   const kartenZeilen=sortiert(g.karten).map(({v:k,i})=>`<div class="ez ${k.seite==='gegner'?'opp':''}"><span class="min">${mn(k.minute)}</span><span class="ic"><span class="kt big ${k.art}"></span></span><span class="nr">${esc(nrVon(g,k)||'–')}</span>
-      <div class="tx"><b>${esc(kartenName(k))}</b><div class="m">${k.seite==='gegner'?sieN:wirN} · ${esc(k.art)}${k.grund?` · ${esc(k.grund)}`:''}</div></div>${X('data-rk',i)}</div>`).join('');
+      <div class="tx"><span class="nm">${freiH(k)}</span><div class="m">${k.seite==='gegner'?sieN:wirN} · ${esc(k.art)}${k.grund?` · ${esc(k.grund)}`:''}</div></div>${X('data-rk',i)}</div>`).join('');
   const kartenAdd=edit?`<div class="row field"><select id="kside" style="width:120px"><option value="eigen">Eigen</option><option value="gegner">Gegner</option></select><input id="knr" placeholder="Nr." style="width:72px"><select id="ks"><option value="">Kader-Spieler</option>${spielerOptionen([...eingesetzt])}</select></div>
     <div class="row field"><input id="kname" placeholder="Name (bei Gegner / extern)"><select id="ka2" style="width:115px"><option>gelb</option><option>gelb-rot</option><option>rot</option></select></div>
     <div class="row field"><input id="kgrund" placeholder="Grund (z. B. Foulspiel)"><input id="km" type="number" placeholder="Min." style="width:78px"><button class="b" id="kadd">+</button></div>`:'';
