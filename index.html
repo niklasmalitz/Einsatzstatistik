@@ -218,6 +218,15 @@ db.spieler.forEach(s=>{
 });
 
 function normalizeGame(g){
+  if(!g.minMig){
+  if(!g.verl){
+    // fruehere Version: Nachspielzeit der 2. HZ als 90+x gespeichert (z. B. 93). Ab jetzt 90,03; ganze Zahlen >90 sind Verlaengerung.
+    const f=m=>{m=+m;return (m>90&&m<=130&&Math.floor(m)===m)?Math.round((90+(m-90)/100)*100)/100:m;};
+    (g.tore||[]).forEach(t=>t.minute=f(t.minute));(g.karten||[]).forEach(k=>k.minute=f(k.minute));(g.wechsel||[]).forEach(w=>w.minute=f(w.minute));
+    }
+    g.minMig=1;
+  }
+  if(g.verl===undefined)g.verl=false;
   if(!g.kategorie)g.kategorie='Punktspiel';
   if(!g.team)g.team=g.mannschaft==='2'?'t2':'t1';
   if(!g.ort)g.ort='heim';
@@ -378,8 +387,9 @@ function normTxt(s){
   return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/ß/g,'ss').replace(/[-–]/g,' ').replace(/\s+/g,' ').trim();
 }
-// 90.+2 -> 92 (Nachspielzeit 2. HZ); 45.+2 -> 45,02 (Nachspielzeit 1. HZ, bleibt in der 1. Halbzeit)
-function minZahl(m,plus){m=+m;if(!plus)return m;return m>=90?m+(+plus):Math.round((m+(+plus)/100)*100)/100;}
+// 90.+2 -> 90,02 / 45.+2 -> 45,02 (Nachspielzeit); Minuten der Verlängerung (91-120) bleiben ganze Zahlen
+function minZahl(m,plus){m=+m;if(!plus)return m;return Math.round((m+(+plus)/100)*100)/100;}
+const minTxt=m=>{m=+m;const f=Math.round((m-Math.floor(m))*100);return f?`${Math.floor(m)}+${f}`:String(m);};
 function toreArt(w){
   w=String(w||'');
   if(/eigen/i.test(w))return 'Eigentor';
@@ -471,6 +481,11 @@ function parseSB(z){
     if(M.nz1===undefined&&/Nachspielzeit\s*1\.HZ/.test(t)){m=t.match(/Nachspielzeit\s*1\.HZ\s+(\d+)\s*['’′]/);M.nz1=m?+m[1]:0;}
     if(M.nz2===undefined&&/Nachspielzeit\s*2\.HZ/.test(t)){m=t.match(/Nachspielzeit\s*2\.HZ\s+(\d+)\s*['’′]/);M.nz2=m?+m[1]:0;}
     if(M.ergHeim===undefined&&(m=t.match(/Endergebnis\s+(\d+):(\d+)/))){M.ergHeim=+m[1];M.ergGast=+m[2];}
+    if(/Nach\s+Verl(ä|ae)ngerung/i.test(t)&&!/Nachspielzeit/i.test(t))M.verl=true;
+    if(/Nach\s+Elfmeter/i.test(t))M.elfm=true;
+    if(M.regHeim===undefined&&(m=t.match(/Nach reg\.?\s*Spielzeit:?\s*(\d+):(\d+)/))){M.regHeim=+m[1];M.regGast=+m[2];}
+    if(M.nzv1===undefined&&/Nachspielzeit\s*Verl\.?\s*1\.HZ/.test(t)){m=t.match(/Nachspielzeit\s*Verl\.?\s*1\.HZ\s+(\d+)\s*['’′]/);M.nzv1=m?+m[1]:0;}
+    if(M.nzv2===undefined&&/Nachspielzeit\s*Verl\.?\s*2\.HZ/.test(t)){m=t.match(/Nachspielzeit\s*Verl\.?\s*2\.HZ\s+(\d+)\s*['’′]/);M.nzv2=m?+m[1]:0;}
     if(!R.seiten.heim.name&&(m=l.l.match(/^Heim:\s*(.+)$/)))R.seiten.heim.name=m[1].trim();
     if(!R.seiten.gast.name&&(m=l.r.match(/^Gast:\s*(.+)$/)))R.seiten.gast.name=m[1].trim();
 
@@ -549,10 +564,18 @@ function parsePB(z){
   let ersatz=false,modus='roster',m;
   const ti=z.findIndex(l=>/Trainer\/in:/.test(l.t));
   if(ti>0){
-    const tz=z[ti-1];
-    R.seiten.heim.name=tz.l.trim();
-    R.seiten.gast.name=tz.r.replace(/^\d+:\d+\s*/,'').trim();
-    if((m=tz.t.match(/(\d+):(\d+)/))){M.ergHeim=+m[1];M.ergGast=+m[2];}
+    // Mannschaftszeile: die nächste Zeile oberhalb, die nicht Halbzeit-/Regulärstand ist (bei Verlängerung steht eine Zeile dazwischen)
+    let k=ti-1;
+    while(k>0&&/^(Zur Halbzeit|Nach reg)/.test(z[k].l.trim()+' '+(z[k].t||'').slice(0,0)))k--;
+    const tz=z[k];
+    const kopf=tz.t;
+    if(/\(\s*n\.\s?V\.?\s*\)/.test(kopf))M.verl=true;
+    if(/\(\s*n\.\s?E\.?\s*\)/.test(kopf))M.elfm=true;
+    const sauberN=x=>x.replace(/\(\s*n\.\s?[VE]\.?\s*\)/g,'').replace(/^\d+:\d+\s*/,'').trim();
+    R.seiten.heim.name=sauberN(tz.l);
+    R.seiten.gast.name=sauberN(tz.r);
+    const sc=(tz.mid&&tz.mid[0]||'').match(/(\d+):(\d+)/)||tz.t.match(/(\d+):(\d+)/);
+    if(sc){M.ergHeim=+sc[1];M.ergGast=+sc[2];}
   }
   const si=z.findIndex(l=>l.t.trim()==='Spielbericht');
   if(si>=0&&z[si+1])M.liga=z[si+1].t.trim();
@@ -565,6 +588,7 @@ function parsePB(z){
       if(!R.trainer.gast&&(m=l.r.match(/Trainer\/in:\s*(.+)$/)))R.trainer.gast=sauber(m[1]);
     }
     if(M.htHeim===undefined&&(m=t.match(/Zur Halbzeit:?\s*(\d+):(\d+)/))){M.htHeim=+m[1];M.htGast=+m[2];}
+    if(M.regHeim===undefined&&(m=t.match(/Nach reg\.?\s*Spielzeit:?\s*(\d+):(\d+)/))){M.regHeim=+m[1];M.regGast=+m[2];}
     if(M.spielNr===undefined&&(m=t.match(/Spiel[- ]?Nr\.?:?\s*(\d+)/i)))M.spielNr=m[1];
     if(!M.saison&&(m=t.match(/Saison\s+(\d{2})\/(\d{2})/)))M.saison=`20${m[1]}/${m[2]}`;
     if(!M.datum&&(m=t.match(/(\d{2})\.(\d{2})\.(\d{4})/)))M.datum=datumIso(m[1],m[2],m[3]);
@@ -617,7 +641,7 @@ function zusammenfuehren(docs){
   ['heim','gast'].forEach(x=>{M.trainer[x]=(sb&&sb.trainer[x])||(pb&&pb.trainer[x])||'';});
   [pb,sb].forEach(d=>{if(d)Object.entries(d.meta).forEach(([k,v])=>{if(v!==undefined&&v!=='')M.meta[k]=v;});});
   // Nachspielzeit: der höhere Wert gilt (0 heißt oft nur "nicht erkannt")
-  ['nz1','nz2'].forEach(k=>{M.meta[k]=Math.max((sb&&sb.meta[k])||0,(pb&&pb.meta[k])||0);});
+  ['nz1','nz2','nzv1','nzv2'].forEach(k=>{M.meta[k]=Math.max((sb&&sb.meta[k])||0,(pb&&pb.meta[k])||0);});
   ['heim','gast'].forEach(seite=>{
     const A=pb?pb.seiten[seite]:leereSeite(),B=sb?sb.seiten[seite]:leereSeite(),S=M.seiten[seite];
     S.name=B.name||A.name;
@@ -646,7 +670,7 @@ function dokumenteAbgleichen(sb,pb){
   {const f=d=>String(d||'').replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3.$2.$1');chk('Datum',f(sb.meta.datum),f(pb.meta.datum));}
   chk('Heimmannschaft',sb.seiten.heim.name,pb.seiten.heim.name,nameGl);
   chk('Gastmannschaft',sb.seiten.gast.name,pb.seiten.gast.name,nameGl);
-  if(sb.meta.ergHeim!==undefined&&pb.meta.ergHeim!==undefined)chk('Ergebnis',`${sb.meta.ergHeim}:${sb.meta.ergGast}`,`${pb.meta.ergHeim}:${pb.meta.ergGast}`);
+  // Das Ergebnis wird bewusst nicht verglichen (Verlängerung/Elfmeterschießen werden unterschiedlich ausgewiesen).
   r.ok=r.diff.length===0;
   return r;
 }
@@ -706,7 +730,7 @@ function erstellePlan(M,opts,db,neueId){
     const a=byNr[w.raus],b=byNr[w.rein];
     if(!a||!b||!bekannt(a)||!bekannt(b)){warn.push(`Wechsel in der ${w.min}. Minute (Nr. ${w.raus}/${w.rein}) konnte nicht übernommen werden.`);return;}
     wechsel.push({raus:a.id,rausNr:nrS(a),rein:b.id,reinNr:nrS(b),minute:w.min});
-    b.eingew=w.min;a.ausgew=w.min;
+    b.eingew=minTxt(w.min);a.ausgew=minTxt(w.min);
   });
 
   // Gegner: eigene Liste, nicht im Kader
@@ -765,8 +789,9 @@ function erstellePlan(M,opts,db,neueId){
   const gebErgaenzen=rows.filter(r=>r.hit&&!r.hit.geburtsdatum&&r.p.geb).map(r=>({id:r.id,geb:r.p.geb}));
   rows.forEach(r=>{r.rolle=r.p.start?(r.ausgew?`Startelf, raus ${r.ausgew}.`:'Startelf'):(r.eingew?`eingewechselt ${r.eingew}.`:'Bank');});
 
-  let dauer=90+(meta.nz1||0)+(meta.nz2||0);
-  if(dauer<90||dauer>130)dauer=90;
+  const verl=!!meta.verl;
+  let dauer=90+(meta.nz1||0)+(meta.nz2||0)+(verl?30+(meta.nzv1||0)+(meta.nzv2||0):0);
+  if(dauer<90||dauer>160)dauer=verl?120:90;
   const spiel={
     id:neueId(),team:opts.team,kategorie:opts.kat||meta.kat||'Punktspiel',ort:seite==='heim'?'heim':'auswaerts',
     spielNr:meta.spielNr||'',kennung:meta.kennung||'',gegner:G.name,trainerEigen:M.trainer[seite]||'',trainerGegner:M.trainer[andere]||'',
@@ -776,7 +801,8 @@ function erstellePlan(M,opts,db,neueId){
     halbzeitEigen:meta.htHeim===undefined?'':(seite==='heim'?meta.htHeim:meta.htGast),halbzeitGegner:meta.htHeim===undefined?'':(seite==='heim'?meta.htGast:meta.htHeim),
     spesen:meta.spesen??'',reisekosten:meta.reise??'',gesamtkosten:meta.gesamt??'',bemerkungen:meta.bemerkung||'',
     offizielle:{eigen:(M.offiz[seite]||[]).slice(),gegner:(M.offiz[andere]||[]).slice()},werbung:{eigen:M.werbung[seite]||'',gegner:M.werbung[andere]||''},
-    toreEigen:eigen,toreGegner:gegner,startelf,ersatzbank,wechsel,tore,karten,dauer,nz1:meta.nz1||0,nz2:meta.nz2||0,
+    toreEigen:eigen,toreGegner:gegner,startelf,ersatzbank,wechsel,tore,karten,dauer,nz1:meta.nz1||0,nz2:meta.nz2||0,verl,nzv1:meta.nzv1||0,nzv2:meta.nzv2||0,
+    regEigen:meta.regHeim===undefined?'':(seite==='heim'?meta.regHeim:meta.regGast),regGegner:meta.regHeim===undefined?'':(seite==='heim'?meta.regGast:meta.regHeim),elfmeter:!!meta.elfm,
     gegnerDaten:{spieler:gSpieler,startelf:gRows.filter(r=>r.p.start).map(gm),ersatzbank:gRows.filter(r=>!r.p.start).map(gm),wechsel:gWechsel}
   };
   return {spiel,neu,gebErgaenzen,passErgaenzen,namenErgaenzen,platzhalter,rows,warn,club:S.name,gegnerAnzahl:gRows.length};
@@ -1210,7 +1236,12 @@ function hzTxt(g){
   if(g.halbzeitEigen===''||g.halbzeitEigen==null||g.halbzeitGegner===''||g.halbzeitGegner==null)return '';
   return g.ort==='heim'?`${g.halbzeitEigen}:${g.halbzeitGegner}`:`${g.halbzeitGegner}:${g.halbzeitEigen}`;
 }
-function hzKlein(g){const h=hzTxt(g);return h?`<div class="hz">(${h})</div>`:'';}
+function regTxt(g){
+  if(!g.verl)return '';
+  if(g.regEigen===''||g.regEigen==null||g.regGegner===''||g.regGegner==null)return '';
+  return g.ort==='heim'?`${g.regEigen}:${g.regGegner}`:`${g.regGegner}:${g.regEigen}`;
+}
+function hzKlein(g){const h=[hzTxt(g),g.verl&&regTxt(g)?'90 Min. '+regTxt(g):'',g.verl?(g.elfmeter?'n.V./n.E.':'n.V.'):''].filter(Boolean).join(' · ');return h?`<div class="hz">(${h})</div>`:'';}
 function eur(v){return (v===''||v==null||Number.isNaN(+v))?'–':(+v).toFixed(2).replace('.',',')+' €';}
 function parseGeld(v){v=String(v).trim();if(!v)return '';const n=parseFloat(v.includes(',')?v.replace(/\./g,'').replace(',','.'):v);return Number.isNaN(n)?'':n;}
 const OFF_ORDER=['Trainer','Trainerassistent','Mannschaftsverantwortlicher','Offizieller','Zeugwart','Ordnerverantwortlicher'];
@@ -1224,13 +1255,14 @@ function offListe(g,k){
 // Einsatz eines Spielers in einem Spiel: Rolle, Wechselminuten, Spielzeit brutto (inkl. Nachspielzeit) und netto (ohne)
 function einsatz(g,id){
   normalizeGame(g);
-  const dauer=g.dauer||90,nz1=g.nz1||0,nz2=g.nz2||0,netMax=Math.min(90,Math.max(0,dauer-nz1-nz2));
+  const verl=!!g.verl,nv=(g.nzv1||0)+(g.nzv2||0),dauer=g.dauer||(verl?120:90),nz1=g.nz1||0,nz2=g.nz2||0,netMax=Math.min(verl?120:90,Math.max(0,dauer-nz1-nz2-(verl?nv:0)));
   const start=g.startelf.some(p=>p.spieler===id);
   const rein=start?null:g.wechsel.find(w=>w.rein===id);
   if(!start&&!rein)return null;
   const raus=g.wechsel.find(w=>w.raus===id&&(start||w.minute>rein.minute))||null;
-  const nStart=m=>m>45&&m<46?46:(m>90?91:m),nEnde=m=>m>45&&m<46?45:Math.min(m,90);
-  const bVon=start?1:eZeit(rein.minute,nz1),bBis=raus?Math.min(eZeit(raus.minute,nz1),dauer):dauer;
+  const frac=m=>Math.round((m-Math.floor(m))*100)>0;
+  const nStart=m=>frac(m)?Math.floor(m)+1:m,nEnde=m=>frac(m)?Math.floor(m):m;
+  const bVon=start?1:eZeit(rein.minute,g),bBis=raus?Math.min(eZeit(raus.minute,g),dauer):dauer;
   const nVon=start?1:nStart(rein.minute),nBis=raus?Math.min(nEnde(raus.minute),netMax):netMax;
   return {start,ein:rein?rein.minute:null,aus:raus?raus.minute:null,
     brutto:Math.max(0,bBis-bVon+1),netto:Math.max(0,nBis-nVon+1),
@@ -1239,8 +1271,20 @@ function einsatz(g,id){
     karten:g.karten.filter(k=>k.seite!=='gegner'&&k.spieler===id)};
 }
 // verstrichene Spielzeit zu einer Berichtsminute (Nachspielzeit der 1. HZ verschiebt die 2. HZ)
-function eZeit(m,nz1){m=+m;if(m>45&&m<46)return 45+Math.round((m-45)*100);return m>45?m+(+nz1||0):m;}
-function mn(m){m=+m||0;if(m>45&&m<46)return `45+${Math.round((m-45)*100)}'`;return m>90&&m<=130?`90+${m-90}'`:`${m}'`;}
+// Verstrichene Spielminute (inkl. Nachspielzeiten). Bruchteile = Nachspielzeit (45,02 = 45+2). Ganze Zahlen >90 = Verlängerung.
+function eZeit(m,g){
+  m=+m;const nz1=+(g&&g.nz1)||0,nz2=+(g&&g.nz2)||0,nv1=+(g&&g.nzv1)||0;
+  const f=Math.round((m-Math.floor(m))*100),b=Math.floor(m);
+  if(b<=45)return f?45+f:m;
+  if(b<90||(b===90&&!f))return m+nz1;
+  if(b===90)return 90+nz1+f;
+  const o=nz1+nz2;                       // ab Verlängerung: Nachspielzeit der regulären Spielzeit ist schon abgelaufen
+  if(b<105||(b===105&&!f))return m+o;
+  if(b===105)return 105+o+f;
+  if(b<120||(b===120&&!f))return m+o+nv1;
+  return 120+o+nv1+f;
+}
+function mn(m){m=+m||0;const f=Math.round((m-Math.floor(m))*100);return f?`${Math.floor(m)}+${f}'`:`${m}'`;}
 function nrVon(g,x){
   if(x.nr!==''&&x.nr!=null)return String(x.nr);
   if(x.spieler){const p=[...g.startelf,...g.ersatzbank].find(q=>q.spieler===x.spieler);if(p&&p.nr!=='')return String(p.nr);}
@@ -1310,7 +1354,8 @@ function renderSpiel(id){
   // ---- Kopf ----
   const info=[];
   if(g.liga||g.saison)info.push(kv('Wettbewerb',[g.liga,g.saison].filter(Boolean).map(esc).join(' · ')));
-  info.push(kv('Spieldauer',`<b>${g.dauer} Min.</b> (Nachspielzeit 1. HZ: ${g.nz1}, 2. HZ: ${g.nz2})`));
+  info.push(kv('Spieldauer',`<b>${g.dauer} Min.</b> (Nachspielzeit 1. HZ: ${g.nz1}, 2. HZ: ${g.nz2}${g.verl?`; Verlängerung 2×15 Min.${(g.nzv1||g.nzv2)?`, NZ ${g.nzv1||0}/${g.nzv2||0}`:''}`:''})`));
+  if(g.verl)info.push(kv('Ergebnis',`<b>${ergebnis(g)}</b> ${g.elfmeter?'(n.V., Elfmeterschießen)':'nach Verlängerung'}${regTxt(g)?` · nach 90 Min. ${regTxt(g)}`:''}`));
   if(String(g.zuschauer)!=='')info.push(kv('Zuschauer',esc(g.zuschauer)));
   info.push(kv('Ø-Alter '+wirN,fmtSchnitt(altersSchnittEigen(g))));
   info.push(kv('Ø-Alter '+sieN,fmtSchnitt(altersSchnittGegner(g))));
@@ -1325,6 +1370,10 @@ function renderSpiel(id){
     <div class="row field"><span class="m" style="width:110px">Halbzeitstand</span><input id="hza" type="number" min="0" value="${esc(heim?g.halbzeitEigen:g.halbzeitGegner)}" style="width:70px"><span>:</span><input id="hzb" type="number" min="0" value="${esc(heim?g.halbzeitGegner:g.halbzeitEigen)}" style="width:70px"></div>
     <div class="row field"><span class="m sp">Nachspielzeit 1. Halbzeit (Min.)</span><input id="nz1" type="number" min="0" value="${g.nz1}" style="width:80px"></div>
     <div class="row field"><span class="m sp">Nachspielzeit 2. Halbzeit (Min.)</span><input id="nz2" type="number" min="0" value="${g.nz2}" style="width:80px"></div>
+    <label class="m row field" style="gap:6px"><input type="checkbox" id="verl" ${g.verl?'checked':''} style="width:auto">Verlängerung (2×15 Min.)</label>
+    ${g.verl?`<div class="row field"><span class="m" style="width:150px">Stand nach 90 Min.</span><input id="rga" type="number" min="0" value="${esc(heim?g.regEigen:g.regGegner)}" style="width:70px"><span>:</span><input id="rgb" type="number" min="0" value="${esc(heim?g.regGegner:g.regEigen)}" style="width:70px"></div>
+    <div class="row field"><span class="m sp">Nachspielzeit Verl. 1. HZ (Min.)</span><input id="nv1" type="number" min="0" value="${g.nzv1||0}" style="width:80px"></div>
+    <div class="row field"><span class="m sp">Nachspielzeit Verl. 2. HZ (Min.)</span><input id="nv2" type="number" min="0" value="${g.nzv2||0}" style="width:80px"></div>`:''}
     <div class="row field"><span class="m sp">Gesamtspieldauer inkl. Nachspielzeit (Min.)</span><input id="du" type="number" value="${g.dauer}" style="width:80px"></div>
   </div>`:'';
 
@@ -1456,7 +1505,12 @@ function renderSpiel(id){
   $('#ta').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreEigen=v;else g.toreGegner=v;neu();};
   $('#tb').onchange=e=>{const v=+e.target.value||0;if(heim)g.toreGegner=v;else g.toreEigen=v;neu();};
   $('#du').onchange=e=>{g.dauer=+e.target.value||90;save();};
-  const nzSet=()=>{g.nz1=Math.max(0,+$('#nz1').value||0);g.nz2=Math.max(0,+$('#nz2').value||0);g.dauer=90+g.nz1+g.nz2;neu();};
+  const nzSet=()=>{g.nz1=Math.max(0,+$('#nz1').value||0);g.nz2=Math.max(0,+$('#nz2').value||0);
+    if(g.verl){g.nzv1=Math.max(0,+($('#nv1')||{}).value||0);g.nzv2=Math.max(0,+($('#nv2')||{}).value||0);}
+    g.dauer=90+g.nz1+g.nz2+(g.verl?30+(g.nzv1||0)+(g.nzv2||0):0);neu();};
+  $('#verl').onchange=e=>{g.verl=e.target.checked;if(g.verl&&!g.nzv1)g.nzv1=0;if(g.verl&&!g.nzv2)g.nzv2=0;nzSet();};
+  if($('#nv1')){$('#nv1').onchange=nzSet;$('#nv2').onchange=nzSet;}
+  if($('#rga')){$('#rga').onchange=$('#rgb').onchange=()=>{const A=$('#rga').value,B=$('#rgb').value;g.regEigen=A===''?'':+A;g.regGegner=B===''?'':+B;if(!heim){g.regEigen=B===''?'':+B;g.regGegner=A===''?'':+A;}neu();};}
   $('#nz1').onchange=nzSet;$('#nz2').onchange=nzSet;
   $('#sadd').onclick=()=>{const v=$('#sel').value;if(!v)return;if(g.startelf.length>=11)return alert('Die Startelf ist schon voll');g.startelf.push({spieler:v,nr:$('#snr').value.trim(),rolle:''});neu();};
   a.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{g.startelf=g.startelf.filter(p=>p.spieler!==b.dataset.rs);neu();});
@@ -1561,9 +1615,10 @@ function profilDaten(id,spiele){
 // --- Diagramme (SVG) ---
 function chartSpielzeit(P){
   const rows=P.rows,n=rows.length,step=Math.max(14,Math.min(34,300/Math.max(n,1))),W=Math.max(320,n*step+44),H=190,L=32,T=14,B=26,ph=H-T-B,bw=Math.min(24,step-4);
-  const y=v=>T+ph-(v/90)*ph;
+  const TOP=rows.some(r=>r.g.verl)?120:90;
+  const y=v=>T+ph-(v/TOP)*ph;
   let s=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Spielzeit pro Spiel in Minuten (netto)">`;
-  [0,45,90].forEach(v=>{s+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9ee" stroke-width="1"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#666">${v}</text>`;});
+  (TOP>90?[0,45,90,120]:[0,45,90]).forEach(v=>{s+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9ee" stroke-width="1"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#666">${v}</text>`;});
   rows.forEach((r,i)=>{
     const cx=L+8+i*step+step/2,x=cx-bw/2,e=r.e,g=r.g;
     const kopf=`${dDE(g.datum)} · ${paarung(g)}`;
@@ -1576,7 +1631,7 @@ function chartSpielzeit(P){
       e.karten.forEach(k=>z.push([k.art+' '+mn(k.minute),k.grund||'']));
     }else z.push(['auf der Bank, nicht eingewechselt','']);
     if(e&&e.netto>0){
-      const h=Math.max(2,(e.netto/90)*ph),yy=T+ph-h,r4=Math.min(4,bw/2);
+      const h=Math.max(2,(e.netto/TOP)*ph),yy=T+ph-h,r4=Math.min(4,bw/2);
       s+=`<path d="M${x},${T+ph} L${x},${yy+r4} Q${x},${yy} ${x+r4},${yy} L${x+bw-r4},${yy} Q${x+bw},${yy} ${x+bw},${yy+r4} L${x+bw},${T+ph} Z" fill="${e.start?C_START:C_EIN}"/>`;
       e.tore.slice(0,3).forEach((t,j)=>{s+=`<circle cx="${cx}" cy="${yy-8-j*10}" r="4" fill="${C_TX}" stroke="#fff" stroke-width="2"/>`;});
     }else if(e){s+=`<rect x="${x}" y="${T+ph-3}" width="${bw}" height="3" rx="1.5" fill="${e.start?C_START:C_EIN}"/>`;}
