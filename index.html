@@ -207,7 +207,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.2 · 24.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.3 · 24.12.2026</span></header>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -285,7 +285,7 @@ function normalizeGame(g){
   }));
   g.karten=(g.karten||[]).map(k=>({
     seite:k.seite||'eigen',spieler:k.spieler||null,spielerName:k.spielerName||'',nr:k.nr??'',art:k.art||'gelb',minute:+k.minute||0,
-    grund:normGrund(k.grund||''),vor:k.vor,nach:k.nach
+    grund:normGrund(k.grund||''),bericht:!!k.bericht,vor:k.vor,nach:k.nach
   }));
   if(!g.gegnerDaten||typeof g.gegnerDaten!=='object'){
     g.gegnerDaten={spieler:[],startelf:[],ersatzbank:[],wechsel:[]};
@@ -436,6 +436,7 @@ function grundAus(txt,r){
   t=t.replace(/^\s*,\s*/,'');
   const v=r&&r.p&&r.p.vor?String(r.p.vor).toLowerCase():'';
   if(v&&t.toLowerCase().startsWith(v))t=t.slice(v.length);
+  t=t.replace(/\s*Bericht\s*■?/g,' ').replace(/■/g,'');
   return normGrund(t.replace(/\s*-+\s*$/,'').trim());
 }
 function datumIso(d,m,y){return y?`${y}-${m}-${d}`:'';}
@@ -496,6 +497,8 @@ function parseSB(z){
     if(M.htHeim===undefined&&(m=t.match(/Zur Halbzeit:?\s*(\d+):(\d+)/))){M.htHeim=+m[1];M.htGast=+m[2];}
     if(M.spielNr===undefined&&(m=t.match(/Spiel[- ]?Nr\.?:?\s*(\d+)/i)))M.spielNr=m[1];
     if(M.spieltag===undefined&&(m=t.match(/Spieltag:?\s*(\d+)/i)))M.spieltag=m[1];
+    if(M.spielort===undefined&&!/^\s*(Spieltag|Spielbericht)/.test(t)&&(m=t.match(/^(.+?)\s+um:\s*\d{1,2}:\d{2}/)))M.spielort=m[1].trim();
+    if(M.ende===undefined&&(m=t.match(/\bEnde:\s*(\d{1,2}):(\d{2})/)))M.ende=m[1].padStart(2,'0')+':'+m[2];
     if(M.kennung===undefined&&(m=t.match(/\bNr\.\s*(\d{6,})\.\d+\.\d+/)))M.kennung=m[1];
     if(M.spesen===undefined&&(m=t.match(/SR-?\s*\/\s*SRA-?\s*Spesen\s+([\d.,]+)\s*€/)))M.spesen=geldZahl(m[1]);
     if(M.reise===undefined&&(m=t.match(/Reisekosten\s+([\d.,]+)\s*€/)))M.reise=geldZahl(m[1]);
@@ -554,6 +557,7 @@ function parseSB(z){
 }
 
 // ---------- Pressebericht ----------
+const KZ_RE=/Gelb:\s*(\d+)\s+Gelb-rot:\s*(\d+)\s+Rot:\s*(\d+)/;
 const PB_TORE_OHNE_NAME=/^(\d{1,3})\.(?:\s*\+\s*(\d{1,2}))?\s+(\d{1,2})\s+(\S+)$/;
 const PB_TORE_NAMENSANFANG=/^(\d{1,3})\.(?:\s*\+\s*(\d{1,2}))?\s+(\d{1,2})\s+(\S+-)$/;
 const PB_TORE=/^(\d{1,3})\.(?:\s*\+\s*(\d{1,2}))?\s+(\d{1,2})\s+(.+?)\s+(\S+)$/;
@@ -625,6 +629,11 @@ function parsePB(z){
     if(!M.saison&&(m=t.match(/Saison\s+(\d{2})\/(\d{2})/)))M.saison=`20${m[1]}/${m[2]}`;
     if(!M.datum&&(m=t.match(/(\d{2})\.(\d{2})\.(\d{4})/)))M.datum=datumIso(m[1],m[2],m[3]);
     if(!M.zeit&&(m=t.match(/(\d{1,2}):(\d{2})\s*-\s*\d{1,2}:\d{2}/)))M.zeit=m[1].padStart(2,'0')+':'+m[2];
+    if(M.ende===undefined&&(m=t.match(/\d{1,2}:\d{2}\s*-\s*(\d{1,2}):(\d{2})/)))M.ende=m[1].padStart(2,'0')+':'+m[2];
+    if(M.spielortPB===undefined&&(m=t.match(/^(.+?)\s+\d{2}\.\d{2}\.\d{4}\s+\d{1,2}:\d{2}\s*-/)))M.spielortPB=m[1].trim();
+    if(M.spieltag===undefined&&(m=t.match(/Spieltag:?\s*(\d+)/i)))M.spieltag=m[1];
+    {const kzl=l.l.match(KZ_RE),kzr=l.r.match(KZ_RE);if(kzl&&kzr)M.kz={heim:[+kzl[1],+kzl[2],+kzl[3]],gast:[+kzr[1],+kzr[2],+kzr[3]]};}
+    if(modus==='tore'&&l.mid&&l.mid[0]&&!/Halbzeit|Endergebnis|Nach reg/.test(t))(M.stand=M.stand||[]).push(l.mid[0]);
     if(!M.kat){const k=kategorieAus(t);if(k)M.kat=k;}
     if(M.zuschauer===undefined&&(m=t.match(/Zuschauerzahl:\s*(\d+)/)))M.zuschauer=+m[1];
     if(M.nz2===undefined&&/Nachspielzeit:/.test(t)){
@@ -805,11 +814,11 @@ function erstellePlan(M,opts,db,neueId){
   S.karten.forEach(k=>{
     const r=byNr[k.nr];
     if(!r){warn.push(`Karte (${k.min}.) für Nr. ${k.nr} konnte nicht zugeordnet werden.`);return;}
-    karten.push({seite:'eigen',spieler:bekannt(r)?r.id:null,spielerName:vollName(r.p),nr:nrS(r),art:k.art,minute:k.min,grund:grundAus(k.txt,r),vor:r.p.vor,nach:r.p.nach});
+    karten.push({seite:'eigen',spieler:bekannt(r)?r.id:null,spielerName:vollName(r.p),nr:nrS(r),art:k.art,minute:k.min,grund:grundAus(k.txt,r),bericht:/■/.test(k.txt),vor:r.p.vor,nach:r.p.nach});
   });
   G.karten.forEach(k=>{
     const r=gByNr[k.nr];
-    karten.push({seite:'gegner',spieler:null,spielerName:r?vollName(r.p):'Nr. '+k.nr,nr:String(k.nr),art:k.art,minute:k.min,grund:grundAus(k.txt,r),vor:r?r.p.vor:undefined,nach:r?r.p.nach:undefined});
+    karten.push({seite:'gegner',spieler:null,spielerName:r?vollName(r.p):'Nr. '+k.nr,nr:String(k.nr),art:k.art,minute:k.min,grund:grundAus(k.txt,r),bericht:/■/.test(k.txt),vor:r?r.p.vor:undefined,nach:r?r.p.nach:undefined});
   });
   karten.sort((a,b)=>a.minute-b.minute);
 
@@ -848,7 +857,7 @@ function erstellePlan(M,opts,db,neueId){
   if(dauer<regel||dauer>regel+70)dauer=regel+(verl?30:0);
   const spiel={
     id:neueId(),team:opts.team,kategorie:opts.kat||meta.kat||'Punktspiel',ort:seite==='heim'?'heim':'auswaerts',
-    spielNr:meta.spielNr||'',kennung:meta.kennung||'',gegner:G.name,trainerEigen:M.trainer[seite]||'',trainerGegner:M.trainer[andere]||'',
+    spielNr:meta.spielNr||'',spieltag:meta.spieltag||'',spielort:meta.spielortPB||meta.spielort||'',ende:meta.ende||'',kennung:meta.kennung||'',gegner:G.name,trainerEigen:M.trainer[seite]||'',trainerGegner:M.trainer[andere]||'',
     datum:meta.datum||'',zeit:meta.zeit||'15:00',saison:meta.saison||'',liga:meta.liga||'',
     schiedsrichter:meta.schiri||'',assistent1:meta.as1||'',assistent2:meta.as2||'',
     zuschauer:meta.zuschauer===undefined?'':String(meta.zuschauer),
@@ -859,6 +868,23 @@ function erstellePlan(M,opts,db,neueId){
     regEigen:meta.regHeim===undefined?'':(seite==='heim'?meta.regHeim:meta.regGast),regGegner:meta.regHeim===undefined?'':(seite==='heim'?meta.regGast:meta.regHeim),elfmeter:!!meta.elfm,
     gegnerDaten:{spieler:gSpieler,startelf:gRows.filter(r=>r.p.start).map(gm),ersatzbank:gRows.filter(r=>!r.p.start).map(gm),wechsel:gWechsel}
   };
+  // Gegenproben aus dem Pressebericht: Zwischenstände je Tor und Kartenzähler
+  if(M.hatPB){
+    const ev=[];['heim','gast'].forEach(x=>M.seiten[x].tore.forEach(t=>ev.push({m:+t.min,x})));
+    ev.sort((a,b)=>a.m-b.m);
+    const st=meta.stand||[];
+    if(st.length&&st.length===ev.length){
+      let h=0,g=0;const erw=ev.map(e=>{e.x==='heim'?h++:g++;return h+':'+g;});
+      if(erw.some((x,i)=>x!==st[i]))warn.push(`Die Zwischenstände im Pressebericht (${st.join(', ')}) passen nicht zu den erkannten Toren (${erw.join(', ')}). Bitte Reihenfolge und Seite der Tore prüfen (z. B. Eigentore).`);
+    }
+    if(meta.kz){
+      const zaehl=(ks)=>[ks.filter(k=>k.art==='gelb').length,ks.filter(k=>k.art==='gelb-rot').length,ks.filter(k=>k.art==='rot').length];
+      [['eigen',seite],['gegner',andere]].forEach(([wer,sd])=>{
+        const ist=zaehl(karten.filter(k=>k.seite===wer)),soll=meta.kz[sd];
+        if(soll&&ist.some((v,i)=>v!==soll[i]))warn.push(`Karten ${wer==='eigen'?'eigene Mannschaft':'Gegner'}: Der Pressebericht nennt Gelb ${soll[0]}, Gelb-Rot ${soll[1]}, Rot ${soll[2]} – erkannt wurden ${ist[0]}, ${ist[1]}, ${ist[2]}.`);
+      });
+    }
+  }
   return {spiel,neu,gebErgaenzen,passErgaenzen,namenErgaenzen,platzhalter,rows,warn,club:S.name,gegnerAnzahl:gRows.length};
 }
 
@@ -1324,7 +1350,7 @@ function renderSpiele(){
     <select id="gft"><option value="alle">Alle Mannschaften</option>${db.teams.map(t=>`<option value="${t.id}" ${t.id===gfTeam?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
     <button class="b plus" id="plus">${showForm?'×':'+'}</button>
   </div><div class="field"><select id="gfk"><option value="alle">Alle Spielarten</option>${KATEGORIEN.map(k=>`<option ${k===gfKat?'selected':''}>${k}</option>`).join('')}</select></div><div class="field"><select id="gfp"><option value="alle">Alle Prüfstatus</option><option value="un" ${gfPr==='un'?'selected':''}>Nur ungeprüfte</option><option value="ok" ${gfPr==='ok'?'selected':''}>Nur geprüfte</option></select></div><div class="m field">${liste.length} von ${db.spiele.length} Spielen</div></div>`+formular+
-  (liste.length?liste.map(g=>`<div class="card row ${ausgang(g)}" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${dDE(g.datum)} um ${g.zeit} Uhr${g.liga?' · '+esc(g.liga):''}</div>${g.geprueft?'<span class="gp-b">✓ geprüft</span>':'<span class="ug-b">⚠ ungeprüft</span>'}</div><div style="text-align:right"><b>${ergebnis(g)}</b>${hzKlein(g)}</div><span>›</span></div>`).join(''):'<div class="m" style="text-align:center;padding:16px">Keine Spiele in dieser Auswahl</div>');
+  (liste.length?liste.map(g=>`<div class="card row ${ausgang(g)}" data-g="${g.id}"><div class="sp"><b>${paarung(g)}</b><div class="m">${g.kategorie} · ${dDE(g.datum)} um ${g.zeit} Uhr${g.liga?' · '+esc(g.liga):''}${g.spieltag?' · ST '+esc(g.spieltag):''}</div>${g.geprueft?'<span class="gp-b">✓ geprüft</span>':'<span class="ug-b">⚠ ungeprüft</span>'}</div><div style="text-align:right"><b>${ergebnis(g)}</b>${hzKlein(g)}</div><span>›</span></div>`).join(''):'<div class="m" style="text-align:center;padding:16px">Keine Spiele in dieser Auswahl</div>');
 
   $('#plus').onclick=()=>{showForm=!showForm;renderSpiele();};
   $('#gfs').onchange=e=>{gfSaison=e.target.value;renderSpiele();};
@@ -1515,7 +1541,9 @@ function renderSpiel(id){
 
   // ---- Kopf ----
   const info=[];
-  if(g.liga||g.saison)info.push(kv('Wettbewerb',[g.liga,g.saison].filter(Boolean).map(esc).join(' · ')));
+  if(g.liga||g.saison)info.push(kv('Wettbewerb',[g.liga,g.saison].filter(Boolean).map(esc).join(' · ')+(g.spieltag?` · Spieltag ${esc(g.spieltag)}`:'')));
+  if(g.spielort)info.push(kv('Spielort',esc(g.spielort)));
+  if(g.ende)info.push(kv('Anstoß / Ende',`${esc(g.zeit)} – ${esc(g.ende)} Uhr`));
   info.push(kv('Spieldauer',`<b>${g.dauer} Min.</b> (${(+g.regel||90)!==90?`Regelspielzeit ${g.regel} Min.; `:''}Nachspielzeit 1. HZ: ${g.nz1}, 2. HZ: ${g.nz2}${g.verl?`; Verlängerung 2×${g.verlHz||15} Min.${(g.nzv1||g.nzv2)?`, NZ ${g.nzv1||0}/${g.nzv2||0}`:''}`:''})`));
   if(g.verl)info.push(kv('Ergebnis',`<b>${ergebnis(g)}</b> ${g.elfmeter?'(n.V., Elfmeterschießen)':'nach Verlängerung'}${regTxt(g)?` · nach ${g.regel||90} Min. ${regTxt(g)}`:''}`));
   if(String(g.zuschauer)!=='')info.push(kv('Zuschauer',esc(g.zuschauer)));
@@ -1527,6 +1555,8 @@ function renderSpiel(id){
     <div class="row field"><select id="team2">${db.teams.map(t=>`<option value="${t.id}" ${t.id===g.team?'selected':''}>${esc(t.name)}</option>`).join('')}</select><select id="k2">${KATEGORIEN.map(k=>`<option ${k===g.kategorie?'selected':''}>${k}</option>`).join('')}</select></div>
     <div class="row field"><select id="o2"><option value="heim" ${heim?'selected':''}>Heimspiel</option><option value="auswaerts" ${heim?'':'selected'}>Auswärtsspiel</option></select><input id="geg2" value="${esc(g.gegner)}" placeholder="Gegner"></div>
     <div class="row field"><input id="saison2" value="${esc(g.saison)}" placeholder="Saison"><input id="liga2" value="${esc(g.liga)}" placeholder="Liga"></div>
+    <div class="field"><label>Spielort</label><input id="so2" value="${esc(g.spielort||'')}" placeholder="Platz / Sportanlage (Ort)"></div>
+    <div class="row field"><input id="st2" value="${esc(g.spieltag||'')}" placeholder="Spieltag" style="width:90px"><span class="m">Spielende</span><input id="en2" type="time" value="${esc(g.ende||'')}"></div>
     <div class="field"><label>Zuschauer</label><input id="zu2" type="number" min="0" value="${esc(g.zuschauer)}" placeholder="Anzahl Zuschauer"></div>
     <div class="row field"><span class="m" style="width:90px">${heim?wirN:sieN}</span><input id="ta" type="number" value="${heim?g.toreEigen:g.toreGegner}" style="width:70px"><span>:</span><input id="tb" type="number" value="${heim?g.toreGegner:g.toreEigen}" style="width:70px"><span class="m sp">${heim?sieN:wirN}</span></div>
     <div class="row field"><span class="m" style="width:110px">Halbzeitstand</span><input id="hza" type="number" min="0" value="${esc(heim?g.halbzeitEigen:g.halbzeitGegner)}" style="width:70px"><span>:</span><input id="hzb" type="number" min="0" value="${esc(heim?g.halbzeitGegner:g.halbzeitEigen)}" style="width:70px"></div>
@@ -1587,7 +1617,7 @@ function renderSpiel(id){
   // ---- Karten ----
   const grundSel=(attr,cur)=>{const std=GRUENDE.includes(cur||'');return `<select ${attr} class="gsel"><option value="">Grund: keiner</option>${GRUENDE.map(x=>`<option ${x===cur?'selected':''}>${x}</option>`).join('')}${cur&&!std?`<option selected>${esc(cur)}</option>`:''}<option value="__x">Sonstiges …</option></select>`;};
   const kartenZeilen=sortiert(g.karten).map(({v:k,i})=>`<div class="ez ${k.seite==='gegner'?'opp':''}"><span class="min">${mn(k.minute)}</span><span class="ic"><span class="kt big ${k.art}"></span></span><span class="nr">${esc(nrVon(g,k)||'–')}</span>
-      <div class="tx"><span class="nm">${freiH(k)}</span><div class="m">${k.seite==='gegner'?sieN:wirN} · ${esc(k.art)}${edit?'':(k.grund?` · ${esc(k.grund)}`:'')}</div>${edit?grundSel(`data-kg="${i}"`,k.grund):''}</div>${X('data-rk',i)}</div>`).join('');
+      <div class="tx"><span class="nm">${freiH(k)}</span><div class="m">${k.seite==='gegner'?sieN:wirN} · ${esc(k.art)}${edit?'':(k.grund?` · ${esc(k.grund)}`:'')}${k.bericht?' · <b title="Sonderbericht des Schiedsrichters">Bericht ■</b>':''}</div>${edit?grundSel(`data-kg="${i}"`,k.grund):''}</div>${X('data-rk',i)}</div>`).join('');
   const kartenAdd=edit?`<div class="row field"><select id="kside" style="width:120px"><option value="eigen">Eigen</option><option value="gegner">Gegner</option></select><input id="knr" placeholder="Nr." style="width:72px"><select id="ks"><option value="">Kader-Spieler</option>${spielerOptionen([...eingesetzt])}</select></div>
     <div class="row field"><input id="kname" placeholder="Name (bei Gegner / extern)"><select id="ka2" style="width:115px"><option>gelb</option><option>gelb-rot</option><option>rot</option></select></div>
     <div class="row field">${grundSel('id="kgrund"','')}<input id="km" type="number" placeholder="Min." style="width:78px"><button class="b" id="kadd">+</button></div>`:'';
@@ -1655,6 +1685,7 @@ function renderSpiel(id){
   });
 
   const bind=(sel,key,convert=v=>v)=>{$(sel).onchange=e=>{g[key]=convert(e.target.value);neu();};};
+  bind('#so2','spielort');bind('#st2','spieltag');bind('#en2','ende');
   bind('#d2','datum');bind('#z2','zeit');bind('#team2','team');bind('#k2','kategorie');bind('#o2','ort');bind('#geg2','gegner');bind('#sp2','spesen',parseGeld);bind('#rk2','reisekosten',parseGeld);bind('#gk2','gesamtkosten',parseGeld);bind('#bm2','bemerkungen');bind('#saison2','saison');bind('#liga2','liga');bind('#sr2','schiedsrichter');bind('#as12','assistent1');bind('#as22','assistent2');bind('#zu2','zuschauer');
   const hzSet=()=>{const x=$('#hza').value,y=$('#hzb').value;
     if(x===''&&y===''){g.halbzeitEigen='';g.halbzeitGegner='';}
