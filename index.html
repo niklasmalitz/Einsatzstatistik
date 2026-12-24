@@ -198,12 +198,16 @@ header .ver{font-size:11px;opacity:.8;white-space:nowrap}
 tr.rzx{cursor:pointer}.car{display:inline-block;width:12px;color:#5b6b78}
 tr.rzd td{padding:6px 10px 10px 22px}.rzl{display:flex;flex-direction:column;gap:5px;font-size:13px}
 tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw td{background:#e8f0fa}
+
+.gzl{margin-top:8px}.gz{border-left:4px solid transparent;border-radius:8px;padding:7px 10px;margin-bottom:6px;font-size:14px;cursor:pointer}
+.gz.win{background:#e7f5ea;border-left-color:#4aa564}.gz.loss{background:#fbebea;border-left-color:#d9605a}.gz.draw{background:#e8f0fa;border-left-color:#1769aa}
+.gz-i{margin-top:4px;font-size:13px;display:flex;flex-direction:column;gap:3px}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.1 · 24.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.2 · 24.12.2026</span></header>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -1882,17 +1886,18 @@ function profilHtml(id,spiele){
   const ta=Object.entries(P.torarten),gr=Object.entries(P.gruende);
   if(ta.length||gr.length)h+=`<div class="card">${ta.length?`<b>Tore nach Art</b><div class="chipsrow">${ta.map(([a,c])=>`<span class="ev goal">⚽ ${esc(a)} ${c}</span>`).join('')}</div>`:''}
     ${gr.length?`<b style="display:block;margin-top:10px">Karten nach Grund</b><div class="chipsrow">${gr.map(([a,c])=>`<span class="ev">${esc(a)} ${c}</span>`).join('')}</div>`:''}</div>`;
-  h+=`<details class="card"><summary><b>Spiele mit Einsatz im Kader</b> <span class="m" style="display:block;font-weight:400">Tippe auf ein Spiel mit ▸ für Tore, Vorlagen und Karten</span></summary><div style="overflow-x:auto"><table><tr><th>Datum</th><th>Spiel</th><th>Erg.</th><th>Rolle</th><th>Min n/b</th><th>Tore</th><th>Vorl.</th><th>Karten</th></tr>
-    ${P.rows.slice().reverse().map(({g,e})=>{
-      const ev=e?[
-        ...e.tore.map(t=>({m:+t.minute,h:`<span class="ev goal">⚽ ${mn(t.minute)}</span> ${esc(t.art||'Tor')}${t.assist&&kaderSpieler(t.assist)?` · Vorlage: ${esc(nm2(kaderSpieler(t.assist)))}`:(t.assistName?` · Vorlage: ${esc(t.assistName)}`:'')}`})),
-        ...e.vorlagen.map(t=>({m:+t.minute,h:`<span class="ev ast">🅰 ${mn(t.minute)}</span> Vorlage zum Tor von ${esc(t.spieler&&kaderSpieler(t.spieler)?nm2(kaderSpieler(t.spieler)):(t.spielerName||'?'))}${t.art&&t.art!=='Tor'?' ('+esc(t.art)+')':''}`})),
-        ...e.karten.map(k=>({m:+k.minute,h:`<span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span> ${esc(k.art)}${k.grund?' · '+esc(k.grund):''}`}))
-      ].sort((a,b)=>a.m-b.m):[];
-      const kz=e?e.karten.map(k=>k.art).join(', '):'';
-      return `<tr class="rz ${ausgang(g)} ${ev.length?'rzx':''}" ${ev.length?`data-x="${g.id}"`:''}><td>${ev.length?'<span class="car">▸</span> ':''}${dDE(g.datum)}</td><td>${esc(paarung(g))}</td><td>${ergAnz(g)}</td><td>${e?(e.start?'Start':'Ein '+mn(e.ein)):'Bank'}</td><td>${e?e.netto+' / '+e.brutto:'–'}</td><td>${e?e.tore.length:''}</td><td>${e?e.vorlagen.length:''}</td><td>${kz}</td></tr>`
-      +(ev.length?`<tr class="rzd ${ausgang(g)}" data-d="${g.id}" hidden><td colspan="8"><div class="rzl">${ev.map(x=>`<div>${x.h}</div>`).join('')}<a class="plink" data-gg="${g.id}">Spiel öffnen ›</a></div></td></tr>`:'');
-    }).join('')}</table></div></details>`;
+  // Aufklappbare Listen: Spiele im Kader, Spiele mit Toren, mit Vorlagen, mit Karten
+  const nm=id=>id&&kaderSpieler(id)?nm2(kaderSpieler(id)):'';
+  const zeile=(g,e,inh)=>`<div class="gz ${ausgang(g)}" data-gg="${g.id}"><div class="gz-k"><b>${dDE(g.datum)}</b> · ${esc(paarung(g))} <b>${ergAnz(g)}</b></div>${inh?`<div class="gz-i">${inh}</div>`:''}</div>`;
+  const liste=(titel,sub,rows)=>`<details class="card"><summary><b>${titel}</b> <span class="m">${sub}</span></summary><div class="gzl">${rows.join('')}</div></details>`;
+  const rowsAll=P.rows.slice().reverse(), mitE=rowsAll.filter(r=>r.e);
+  h+=liste('Spiele im Kader',`${P.rows.length} ${P.rows.length===1?'Spiel':'Spiele'}`,rowsAll.map(({g,e})=>zeile(g,e,`<span class="m">${e?(e.start?'Startelf':'eingewechselt '+mn(e.ein)):'Bank, nicht eingesetzt'}${e?` · ${e.netto} / ${e.brutto} Min.`:''}</span>`)));
+  const tr=mitE.filter(r=>r.e.tore.length);
+  if(tr.length)h+=liste('Spiele mit Toren',`${P.tore} ${P.tore===1?'Tor':'Tore'} in ${tr.length} ${tr.length===1?'Spiel':'Spielen'}`,tr.map(({g,e})=>zeile(g,e,e.tore.slice().sort((a,b)=>a.minute-b.minute).map(t=>`<div><span class="ev goal">⚽ ${mn(t.minute)}</span> ${esc(t.art||'Tor')}${nm(t.assist)?` · Vorlage: ${esc(nm(t.assist))}`:(t.assistName?` · Vorlage: ${esc(t.assistName)}`:'')}</div>`).join(''))));
+  const vr=mitE.filter(r=>r.e.vorlagen.length);
+  if(vr.length)h+=liste('Spiele mit Vorlagen',`${P.vorlagen} ${P.vorlagen===1?'Vorlage':'Vorlagen'} in ${vr.length} ${vr.length===1?'Spiel':'Spielen'}`,vr.map(({g,e})=>zeile(g,e,e.vorlagen.slice().sort((a,b)=>a.minute-b.minute).map(t=>`<div><span class="ev ast">🅰 ${mn(t.minute)}</span> zum Tor von ${esc(nm(t.spieler)||t.spielerName||'?')}${t.art&&t.art!=='Tor'?' ('+esc(t.art)+')':''}</div>`).join(''))));
+  const kr=mitE.filter(r=>r.e.karten.length);
+  if(kr.length)h+=liste('Spiele mit Karten',(n=>`${n} ${n===1?'Karte':'Karten'} in ${kr.length} ${kr.length===1?'Spiel':'Spielen'}`)(kr.reduce((a,r)=>a+r.e.karten.length,0)),kr.map(({g,e})=>zeile(g,e,e.karten.slice().sort((a,b)=>a.minute-b.minute).map(k=>`<div><span class="ev"><span class="kt ${k.art}"></span>${mn(k.minute)}</span> ${esc(k.art)}${k.grund?' · '+esc(k.grund):''}</div>`).join(''))));
   return h;
 }
 
@@ -2023,7 +2028,6 @@ function renderStats(){
     else if(stTab==='karten')B.innerHTML=kartenHtml(spiele);
     else if(stTab==='bilanz')B.innerHTML=bilanzHtml(spiele);
     else if(stTab==='gegner')B.innerHTML=gegnerHtml(spiele);
-    B.querySelectorAll('tr[data-x]').forEach(r=>r.onclick=()=>{const d=B.querySelector(`tr[data-d="${r.dataset.x}"]`);if(!d)return;d.hidden=!d.hidden;const c=r.querySelector('.car');if(c)c.textContent=d.hidden?'▸':'▾';});
     B.querySelectorAll('[data-prof]').forEach(l=>l.onclick=()=>{stProfil=l.dataset.prof;inhalt();scrollTo(0,0);});
     B.querySelectorAll('[data-seite]').forEach(b=>b.onclick=()=>{stSeite=b.dataset.seite;inhalt();});
     B.querySelectorAll('[data-gg]').forEach(x=>x.onclick=()=>{openGame=x.dataset.gg;editGame=false;show('spiele');});
