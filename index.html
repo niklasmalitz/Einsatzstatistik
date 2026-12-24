@@ -207,7 +207,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.3 · 24.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.4 · 24.12.2026</span></header>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -888,7 +888,64 @@ function erstellePlan(M,opts,db,neueId){
   return {spiel,neu,gebErgaenzen,passErgaenzen,namenErgaenzen,platzhalter,rows,warn,club:S.name,gegnerAnzahl:gRows.length};
 }
 
-if(typeof module!=='undefined')module.exports={normGrund,dokumenteAbgleichen,istGeloescht,passNorm,bauZeilen,parseSB,parsePB,parseDokument,zusammenfuehren,erstellePlan,autoSeite,findeSpieler,normTxt};
+
+// ===== FuPa-Liveticker: Tore mit Vorlagengeber aus eingefügtem Text =====
+// Der Ticker steht auf der Seite von unten nach oben. Jedes Ereignis beginnt mit einer Minutenzeile (23' / 45'+3 / 90'+6).
+function parseTicker(text){
+  const L=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const MIN=/^(\d{1,3})\s*['’′]\s*(?:\+\s*(\d{1,2}))?$/;
+  const idx=[];L.forEach((l,i)=>{if(MIN.test(l))idx.push(i);});
+  const tore=[];
+  idx.forEach((i,k)=>{
+    const m=L[i].match(MIN),blk=L.slice(i+1,(idx[k+1]!==undefined?idx[k+1]:L.length));
+    const ti=blk.findIndex(x=>/^(Eigen)?tor\b/i.test(x)&&/(für|durch|von)\s+\S/i.test(x));
+    if(ti<0)return;
+    const nach=blk.slice(ti+1),zahl=[];
+    let j=0;while(j<nach.length&&zahl.length<2&&/^\d{1,2}$/.test(nach[j])){zahl.push(+nach[j]);j++;}
+    if(zahl.length<2)return;
+    const schuetze=nach[j]||'';j++;
+    const rest=nach.slice(j);
+    const st=rest.find(x=>/Saisontor|Eigentor|Treffer/i.test(x))||'';
+    const vl=rest.map(x=>x.match(/^(.+?)\s*\((?:\d+\.\s*)?(?:Saison)?vorlage\)\s*$/i)).find(Boolean);
+    tore.push({min:minZahl(m[1],m[2]),anzeige:m[2]?`${m[1]}+${m[2]}`:m[1],heim:zahl[0],gast:zahl[1],schuetze:schuetze.trim(),
+      art:(st.match(/[-–]\s*(.+)$/)||[])[1]||'',eigentor:/Eigentor/i.test(blk[ti]+' '+st),assist:vl?vl[1].trim():''});
+  });
+  // chronologisch ordnen und Seite aus dem Spielstand bestimmen (Tor für Heim oder Gast)
+  tore.sort((a,b)=>a.min-b.min||(a.heim+a.gast)-(b.heim+b.gast));
+  let h=0,g=0;
+  tore.forEach(t=>{t.seite=t.heim>h?'heim':(t.gast>g?'gast':'');h=t.heim;g=t.gast;});
+  return tore;
+}
+// Ticker-Tore den Toren eines Spiels zuordnen. g.ort: 'heim' = eigene Mannschaft ist Heim.
+function tickerZuordnen(g,tore,spieler){
+  const eigenHeim=g.ort==='heim';
+  const nn=x=>normTxt(String(x||'').replace(/[^\p{L}\s-]/gu,' '));
+  const find=name=>{
+    const w=String(name||'').trim().split(/\s+/);if(w.length<2)return null;
+    const voll=nn(w.join(' ')),nach=nn(w[w.length-1]),vor=nn(w[0]);
+    let c=spieler.filter(p=>nn(p.vorname+' '+p.nachname)===voll);
+    if(!c.length)c=spieler.filter(p=>nn(p.nachname)===nn(w.slice(-1)[0])&&nn(p.vorname).split(/[\s-]+/)[0]===vor);
+    if(!c.length)c=spieler.filter(p=>nn(p.nachname)===nach&&nn(p.vorname)[0]===vor[0]);
+    return c.length===1?c[0]:null;
+  };
+  const benutzt=new Set();
+  return tore.map(t=>{
+    const seite=t.seite===''?'':((t.seite==='heim')===eigenHeim?'eigen':'gegner');
+    const kand=(g.tore||[]).map((x,i)=>({x,i})).filter(({x,i})=>!benutzt.has(i)&&x.seite===seite&&Math.abs((+x.minute)-t.min)<0.001);
+    let hit=kand[0];
+    if(kand.length>1){const sn=nn(t.schuetze.split(/\s+/).slice(-1)[0]);hit=kand.find(({x})=>nn(x.spielerName||'').includes(sn))||kand[0];}
+    if(!hit){ // Notlösung: gleicher Torschütze, gleiche Seite, Minute abweichend
+      const sn=nn(t.schuetze.split(/\s+/).slice(-1)[0]);
+      const c=(g.tore||[]).map((x,i)=>({x,i})).filter(({x,i})=>!benutzt.has(i)&&x.seite===seite&&sn&&nn(x.spielerName||'').includes(sn));
+      if(c.length===1)hit=c[0];
+    }
+    if(hit)benutzt.add(hit.i);
+    const p=seite==='eigen'&&t.assist?find(t.assist):null;
+    return {t,seite,index:hit?hit.i:-1,tor:hit?hit.x:null,assistId:p?p.id:null,assistName:t.assist};
+  });
+}
+
+if(typeof module!=='undefined')module.exports={parseTicker,tickerZuordnen,normGrund,dokumenteAbgleichen,istGeloescht,passNorm,bauZeilen,parseSB,parsePB,parseDokument,zusammenfuehren,erstellePlan,autoSeite,findeSpieler,normTxt};
 
 
 // ===== PDF-Import: Oberfläche =====
@@ -1612,7 +1669,11 @@ function renderSpiel(id){
     <div class="row field"><input id="tname" placeholder="Name (bei Gegner / extern)"><select id="tart" style="width:118px">${TORARTEN.map(x=>`<option>${x}</option>`).join('')}</select></div>
     <div class="row field"><select id="tas"><option value="">Vorlage (Kader, optional)</option>${spielerOptionen([...eingesetzt])}</select><input id="tasn" placeholder="Vorlage Name (Gegner)" style="width:44%"></div>
     <div class="row field"><input id="tm" type="number" placeholder="Minute" style="flex:1"><button class="b" id="tadd2">+</button></div>`:'';
-  const toreCard=`<details class="card" data-sec="tore" ${op('tore')}><summary><b>Tore</b> <span class="m">${g.tore.length}</span></summary>${toreZeilen||leer('Keine Torschützen erfasst.')}${toreAdd}</details>`;
+  const tickBox=edit&&g.tore.length?`<details class="field" id="tickd"><summary class="m">🅰 Vorlagen aus FuPa-Ticker übernehmen</summary>
+    <div class="m field">Spielseite bei FuPa öffnen, den Ticker-Text markieren, kopieren und hier einfügen. Die Tore werden über Minute und Spielstand zugeordnet.</div>
+    <textarea id="tick" rows="5" placeholder="Ticker-Text hier einfügen …"></textarea>
+    <div class="row field"><button class="b" id="tickGo">Vorschau</button></div><div id="tickOut"></div></details>`:'';
+  const toreCard=`<details class="card" data-sec="tore" ${op('tore')}><summary><b>Tore</b> <span class="m">${g.tore.length}</span></summary>${toreZeilen||leer('Keine Torschützen erfasst.')}${toreAdd}${tickBox}</details>`;
 
   // ---- Karten ----
   const grundSel=(attr,cur)=>{const std=GRUENDE.includes(cur||'');return `<select ${attr} class="gsel"><option value="">Grund: keiner</option>${GRUENDE.map(x=>`<option ${x===cur?'selected':''}>${x}</option>`).join('')}${cur&&!std?`<option selected>${esc(cur)}</option>`:''}<option value="__x">Sonstiges …</option></select>`;};
@@ -1723,6 +1784,17 @@ function renderSpiel(id){
   $('#gwadd').onclick=()=>{const r=$('#gwr').value,i=$('#gwi').value,m=+$('#gwm').value;if(!r||!i||!m)return alert('Bitte alles ausfüllen');const alleG=gd.startelf.concat(gd.ersatzbank),nG=x=>(alleG.find(p=>p.spieler===x)||{}).nr||(gd.spieler.find(p=>p.id===x)||{}).nr||'';gd.wechsel.push({raus:r,rausNr:nG(r),rein:i,reinNr:nG(i),minute:m});neu();};
   a.querySelectorAll('[data-rgw]').forEach(b=>b.onclick=()=>{gd.wechsel.splice(+b.dataset.rgw,1);neu();});
   $('#tadd2').onclick=()=>{const seite=$('#tside').value,sId=$('#ts').value,tName=$('#tname').value.trim(),m=+$('#tm').value;if(!m||(seite==='eigen'&&!sId&&!tName)||(seite==='gegner'&&!tName&&!sId))return alert('Bitte Spieler und Minute angeben');g.tore.push({seite,spieler:seite==='eigen'?sId:null,spielerName:seite==='gegner'?(tName||name(sId)):tName,nr:$('#tnr').value.trim(),art:$('#tart').value,minute:m,assist:seite==='eigen'?($('#tas').value||null):null,assistName:seite==='gegner'?$('#tasn').value.trim():''});neu();};
+  if($('#tickGo'))$('#tickGo').onclick=()=>{
+    const out=$('#tickOut'),tk=parseTicker($('#tick').value);
+    if(!tk.length){out.innerHTML='<div class="warnbox field">Im Text wurden keine Tore erkannt. Es werden Ticker-Einträge im Format „73\'“ / „Tor ⚽️ für …“ erwartet.</div>';return;}
+    const z=tickerZuordnen(g,tk,db.spieler);
+    const ok=z.filter(x=>x.index>=0&&x.assistName&&!(x.tor.assist||x.tor.assistName));
+    out.innerHTML=`<div class="box field">${z.map(x=>{
+      const was=x.index<0?'<span class="ug-b">⚠ kein passendes Tor im Spiel</span>':(x.tor.assist||x.tor.assistName?'<span class="m">Vorlage schon eingetragen</span>':(x.assistName?(x.seite==='eigen'&&!x.assistId?'<span class="ug-b">Name nicht im Kader – wird als Text gespeichert</span>':'<span class="gp-b">✓</span>'):'<span class="m">keine Vorlage im Ticker</span>'));
+      return `<div class="m" style="margin-bottom:6px"><b>${esc(x.t.anzeige)}'</b> ${esc(x.t.schuetze)} (${x.t.heim}:${x.t.gast})${x.assistName?' · 🅰 '+esc(x.assistName):''}<br>${was}</div>`;}).join('')}
+      <div class="row field"><button class="b" id="tickOk" ${ok.length?'':'disabled'}>${ok.length} Vorlagen übernehmen</button></div></div>`;
+    $('#tickOk').onclick=()=>{ok.forEach(x=>{const t=g.tore[x.index];if(x.seite==='eigen'&&x.assistId){t.assist=x.assistId;t.assistName='';}else{t.assist=null;t.assistName=x.assistName;}});neu();};
+  };
   a.querySelectorAll('[data-ta]').forEach(x=>x.onchange=()=>{g.tore[+x.dataset.ta].assist=x.value||null;neu();});
   a.querySelectorAll('[data-tan]').forEach(x=>x.onchange=()=>{g.tore[+x.dataset.tan].assistName=x.value.trim();neu();});
   a.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{g.tore.splice(+b.dataset.rt,1);neu();});
