@@ -206,6 +206,7 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .kbt{display:flex;gap:2px}.kbt i{min-width:3px;border-radius:0}.kbt i:last-child{border-radius:0 4px 4px 0}
 
 .tgl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--m);margin:6px 0}.tgl input{width:auto;margin:0}
+.kzr td{padding:0 0 6px}.kzr[hidden]{display:none}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -2186,7 +2187,7 @@ function torHtml(spiele){
   let h=`<div class="card"><div class="row"><div class="seg2"><button data-seite="eigen" class="${eigen?'on':''}">Eigene Tore</button><button data-seite="gegner" class="${!eigen?'on':''}">Gegentore</button></div></div>
     <div class="row field"><span class="ms-w" id="w_ta" style="flex:1;min-width:0;display:flex"></span></div>
     <div class="m field">${liste.length} Tore in dieser Auswahl${eigen?'':' (Torschützen der Gegner)'}</div></div>`;
-  h+=`<div class="card"><b>${eigen?'Torschützen':'Gegnerische Torschützen'}</b>${teamToggle()}${zeilen.length?teamBalken(zeilen.map(z=>({name:z.name,by:z.by,tip:[[z.tore,'Tore'],[z.spiele.size,'Spiele'],...Object.entries(z.arten).map(([a,c])=>[c,a])]}))):'<div class="m">Keine Tore in dieser Auswahl.</div>'}</div>`;
+  h+=`<div class="card"><b>${eigen?'Torschützen':'Gegnerische Torschützen'}</b>${teamToggle(eigen)}${zeilen.length?teamBalken(zeilen.map(z=>({name:z.name,by:z.by,tip:[[z.tore,'Tore'],[z.spiele.size,'Spiele'],...Object.entries(z.arten).map(([a,c])=>[c,a])]}))):'<div class="m">Keine Tore in dieser Auswahl.</div>'}</div>`;
   if(eigen){
     const za=Object.values(ag).sort((a,b)=>b.v-a.v||a.name.localeCompare(b.name)),ma=Math.max(1,...za.map(z=>z.v));
     h+=`<div class="card"><b>Vorlagengeber</b>${teamToggle()}${za.length?teamBalken(za.map(z=>({name:z.name,by:z.by,tip:[[z.v,'Vorlagen'],[z.sp.size,'Spiele']]}))):'<div class="m">Noch keine Vorlagen erfasst. Du kannst sie im Spiel bei den Toren nachtragen.</div>'}</div>`;
@@ -2198,7 +2199,7 @@ function torHtml(spiele){
   return {h,arten};
 }
 let stTeamFarbe=false;
-const teamToggle=()=>db.teams.length>1?`<label class="tgl"><input type="checkbox" data-tglt ${stTeamFarbe?'checked':''}> Nach Mannschaft einfärben</label>`:'';
+const teamToggle=(on=true)=>on&&db.teams.length>1?`<label class="tgl"><input type="checkbox" data-tglt ${stTeamFarbe?'checked':''}> Nach Mannschaft einfärben</label>`:'';
 const TEAMCOL=['#257de0','#f47230','#00b894','#8e5bd0','#d63b8f','#7a8b99'];
 const teamCol=t=>{const i=db.teams.findIndex(x=>x.id===t);return TEAMCOL[(i<0?0:i)%TEAMCOL.length];};
 function teamLegende(rows){
@@ -2264,7 +2265,7 @@ function kartenHtml(spiele){
   const agg={};
   liste.forEach(({g,k})=>{
     const nm=k.spieler&&kaderSpieler(k.spieler)?nm2(kaderSpieler(k.spieler)):(k.nach!==undefined?`${k.nach}, ${k.vor}`:(k.spielerName||'?'));
-    const key=k.spieler||('x:'+nm),o=agg[key]||(agg[key]={name:nm,gelb:0,gr:0,rot:0,by:{},gr_:{}});o.by[g.team]=(o.by[g.team]||0)+1;
+    const key=k.spieler||('x:'+nm),o=agg[key]||(agg[key]={name:nm,gelb:0,gr:0,rot:0,by:{},gr_:{},items:[]});o.items.push({g,k});o.by[g.team]=(o.by[g.team]||0)+1;
     if(k.art==='gelb')o.gelb++;else if(k.art==='gelb-rot')o.gr++;else o.rot++;
     const gk=k.grund||'ohne Grund';o.gr_[gk]=(o.gr_[gk]||0)+1;
   });
@@ -2274,13 +2275,13 @@ function kartenHtml(spiele){
   let h=`<div class="card"><div class="row"><div class="seg2"><button data-seite="eigen" class="${eigen?'on':''}">Eigene Karten</button><button data-seite="gegner" class="${!eigen?'on':''}">Gegner</button></div></div>
     <div class="m field">${liste.length} Karten in dieser Auswahl</div></div>`;
   const zk=z.map(o=>({...o,rot:o.rot})),kmax=Math.max(1,...zk.map(o=>o.gelb+o.gr+o.rot));
-  if(zk.length)h+=`<div class="card"><b>${eigen?'Karten pro Spieler':'Karten der Gegner'}</b>${teamToggle()}${(stTeamFarbe?teamBalken:(r=>kartenBalken(zk,kmax)+kartenLegende))(zk.map(o=>({name:o.name,by:o.by,tip:[[o.gelb+o.gr+o.rot,'Karten'],[o.gelb,'Gelb'],[o.gr,'Gelb-Rot'],[o.rot,'Rot']]})))}</div>`;
+  if(zk.length)h+=`<div class="card"><b>${eigen?'Karten pro Spieler':'Karten der Gegner'}</b>${teamToggle(eigen)}${(eigen&&stTeamFarbe?teamBalken:(r=>kartenBalken(zk,kmax)+kartenLegende))(zk.map(o=>({name:o.name,by:o.by,tip:[[o.gelb+o.gr+o.rot,'Karten'],[o.gelb,'Gelb'],[o.gr,'Gelb-Rot'],[o.rot,'Rot']]})))}</div>`;
   const bl=[0,15,30,45,60,75,90].map((a,i,ar)=>({a,e:i<6?ar[i+1]:null})).slice(0,6),bz=bl.map(b=>({l:b.a+'–'+b.e+"'",n:0}));
   liste.forEach(({k})=>{const mi=Math.floor(+k.minute||0);const ix=Math.min(5,Math.floor(Math.min(mi,89.99)/15));bz[ix].n++;});
   const bmax=Math.max(1,...bz.map(b=>b.n));
-  if(liste.length)h+=`<div class="card"><b>Karten nach Spielminute</b><div class="m">Verlängerung und Nachspielzeit der 2. Halbzeit zählen zu 76–90</div><div class="bars">${bz.map(b=>`<div class="br" ${tipAttr(b.l,[[b.n,'Karten']])}><span class="bn" style="flex-basis:70px">${b.l}</span><span class="bt"><i style="width:${b.n/bmax*100}%;background:${C_GELB}"></i></span><span class="bv">${b.n}</span></div>`).join('')}</div></div>`;
+  if(liste.length)h+=`<div class="card"><b>Karten nach Spielminute</b><div class="m">Verlängerung und Nachspielzeit der 2. Halbzeit zählen zu 76–90</div><div class="bars">${bz.map(b=>`<div class="br" ${tipAttr(b.l,[[b.n,'Karten']])}><span class="bn" style="flex-basis:70px">${b.l}</span><span class="bt"><i style="width:${b.n/bmax*100}%;background:${C_GELB};${b.n?'':'display:none'}"></i></span><span class="bv">${b.n}</span></div>`).join('')}</div></div>`;
   h+=`<div class="card" style="overflow-x:auto"><b>Karten pro Spieler</b><table><tr><th>Spieler</th><th><span class="kt gelb"></span></th><th><span class="kt gelb-rot"></span></th><th><span class="kt rot"></span></th><th>Gründe</th></tr>
-    ${z.map(o=>`<tr><td>${esc(o.name)}</td><td>${o.gelb}</td><td>${o.gr}</td><td>${o.rot}</td><td class="m">${Object.entries(o.gr_).map(([a,c])=>esc(a)+(c>1?' ×'+c:'')).join(', ')}</td></tr>`).join('')||'<tr><td colspan="5" class="m">Keine Karten.</td></tr>'}</table></div>`;
+    ${z.map((o,zi)=>`<tr><td>${eigen?esc(o.name):`<a class="plink" data-kz="${zi}">${esc(o.name)}</a>`}</td><td>${o.gelb}</td><td>${o.gr}</td><td>${o.rot}</td><td class="m">${Object.entries(o.gr_).map(([a,c])=>esc(a)+(c>1?' ×'+c:'')).join(', ')}</td></tr>${eigen?'':`<tr class="kzr" id="kz${zi}" hidden><td colspan="5">${o.items.slice().reverse().map(({g,k})=>`<div class="kg ${ausgang(g)}" data-gg="${g.id}"><div class="kg1"><span>${dDE(g.datum)} · ${g.ort==='heim'?'Heim':'Auswärts'} · ${mn(k.minute)}</span><b>${ergAnz(g)}</b></div><div class="m">${esc(paarung(g))} · <span class="kt ${k.art}"></span> ${esc(k.art)}${k.grund?' · '+esc(k.grund):''}</div></div>`).join('')}</td></tr>`}`).join('')||'<tr><td colspan="5" class="m">Keine Karten.</td></tr>'}</table></div>`;
   if(gz.length)h+=`<div class="card"><b>Gründe</b><div class="bars">${gz.map(([a,c])=>`<div class="br"><span class="bn">${esc(a)}</span><span class="bt"><i style="width:${c/gmax*100}%"></i></span><span class="bv">${c}</span></div>`).join('')}</div></div>`;
   return h;
 }
@@ -2357,6 +2358,7 @@ function renderStats(){
     else if(stTab==='sr')B.innerHTML=srHtml(spiele);
     else if(stTab==='bilanz')B.innerHTML=bilanzHtml(spiele);
     else if(stTab==='gegner')B.innerHTML=gegnerHtml(spiele);
+    B.querySelectorAll('[data-kz]').forEach(l=>l.onclick=()=>{const r=B.querySelector('#kz'+l.dataset.kz);r.hidden=!r.hidden;});
     B.querySelectorAll('[data-tglt]').forEach(c=>c.onchange=()=>{stTeamFarbe=c.checked;inhalt();});
     B.querySelectorAll('[data-prof]').forEach(l=>l.onclick=()=>{stProfil=l.dataset.prof;inhalt();scrollTo(0,0);});
     B.querySelectorAll('[data-seite]').forEach(b=>b.onclick=()=>{stSeite=b.dataset.seite;inhalt();});
