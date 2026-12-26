@@ -208,12 +208,13 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .tgl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--m);margin:6px 0}.tgl input{width:auto;margin:0}
 .kzr td{padding:0 0 6px}.kzr[hidden]{display:none}
 .torte{display:flex;align-items:center;gap:16px;margin:10px 0;flex-wrap:wrap}.torte .tl{font-size:14px;line-height:1.7}.torte .tl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.sth{cursor:pointer;white-space:nowrap;user-select:none}.sth.on{color:#1769aa}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.8 · 26.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.9 · 26.12.2026</span></header>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -2018,6 +2019,9 @@ function tipBinden(root){
   root.onpointermove=e=>{if(e.pointerType!=='mouse')return;const t=e.target.closest('[data-tip]');if(!t){tipAus();return;}const d=lies(t);if(d)tipZeigen(e,d.k,d.z);};
   root.onpointerleave=()=>tipAus();
 }
+const teamOrd=(a,b)=>{const i=db.teams.findIndex(t=>t.id===a),j=db.teams.findIndex(t=>t.id===b);return (i<0?999:i)-(j<0?999:j);};
+let sortAsc=false,chartM='einsaetze';
+const MT_={einsaetze:1,startelf:1,minuten:1,netto:1,tore:1,vorlagen:1,scorer:1,karten:1};
 const pn=(id,text)=>id&&kaderSpieler(id)?`<a class="plink" data-prof="${id}">${esc(text)}</a>`:esc(text);
 const tipAttr=(k,z)=>`data-tip="${esc(JSON.stringify({k,z}))}"`;
 
@@ -2089,7 +2093,7 @@ function chartSaisons(P){
   return s+'</svg>';
 }
 function chartPunkte(spiele){
-  const teams=[...new Set(spiele.map(g=>g.team))];
+  const teams=[...new Set(spiele.map(g=>g.team))].sort(teamOrd);
   const serien=teams.slice(0,3).map((t,i)=>{
     const gs=spiele.filter(g=>g.team===t).sort(sortDatum);let p=0;
     return {t,name:teamName(t),col:[C_START,C_EIN,'#00b894'][i],pts:gs.map(g=>{const a=ausgang(g);p+=a==='win'?3:a==='draw'?1:0;return {p,g};})};
@@ -2300,7 +2304,7 @@ function kartenHtml(spiele){
   return h;
 }
 function bilanzHtml(spiele){
-  const teams=[...new Set(spiele.map(g=>g.team))];
+  const teams=[...new Set(spiele.map(g=>g.team))].sort(teamOrd);
   const z=teams.map(t=>{
     const gs=spiele.filter(g=>g.team===t),o={t,s:0,u:0,n:0,tf:0,ta:0,hs:[0,0,0],as:[0,0,0],n_:gs.length};
     gs.forEach(g=>{const a=ausgang(g),i=a==='win'?0:a==='draw'?1:2;(g.ort==='heim'?o.hs:o.as)[i]++;if(i===0)o.s++;else if(i===1)o.u++;else o.n++;o.tf+=+g.toreEigen||0;o.ta+=+g.toreGegner||0;});
@@ -2360,13 +2364,15 @@ function renderStats(){
     $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';
     if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};}
     else if(stTab==='spieler'){
-      liste.forEach(x=>{x.scorer=x.tore+x.vorlagen;x.karten=x.gelb+x.gelbrot+x.rot;});liste.sort((x,y)=>y[sortierung]-x[sortierung]||name(x.id).localeCompare(name(y.id)));
+      liste.forEach(x=>{x.scorer=x.tore+x.vorlagen;x.karten=x.gelb+x.gelbrot+x.rot;});liste.sort((x,y)=>(sortierung==='name'?name(x.id).localeCompare(name(y.id)):y[sortierung]-x[sortierung])*(sortAsc?-1:1)||name(x.id).localeCompare(name(y.id)));
       B.innerHTML=`<div class="card"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten (brutto)</option><option value="netto">nach Minuten (netto)</option><option value="tore">nach Toren</option><option value="vorlagen">nach Vorlagen</option><option value="scorer">nach Scorerpunkten</option><option value="karten">nach Karten</option></select></div>
-      <div class="card" style="overflow-x:auto"><div class="m" style="margin-bottom:6px">Tippe auf einen Spieler für das Profil mit Diagrammen. Minuten brutto = inkl. Nachspielzeit, netto = ohne (max. 90).</div><table><tr><th>Spieler</th><th>Eins.</th><th>Start</th><th>Ein</th><th>Aus</th><th>Min brutto</th><th>Min netto</th><th>Tore</th><th>Vorl.</th><th>G</th><th>GR</th><th>R</th></tr>
+      <div class="card" style="overflow-x:auto"><div class="m" style="margin-bottom:6px">Tippe auf einen Spieler für das Profil mit Diagrammen. Minuten brutto = inkl. Nachspielzeit, netto = ohne (max. 90).</div><table><tr>${[['name','Spieler'],['einsaetze','Eins.'],['startelf','Start'],['ein','Ein'],['aus','Aus'],['minuten','Min brutto'],['netto','Min netto'],['tore','Tore'],['vorlagen','Vorl.'],['gelb','G'],['gelbrot','GR'],['rot','R']].map(([k,l])=>`<th class="sth ${sortierung===k?'on':''}" data-sort="${k}">${l}${sortierung===k?(sortAsc?' ▲':' ▼'):''}</th>`).join('')}</tr>
       ${liste.map(s=>`<tr><td><a class="plink" data-prof="${s.id}">${esc(name(s.id))}</a></td><td>${s.einsaetze}</td><td>${s.startelf}</td><td>${s.ein}</td><td>${s.aus}</td><td>${s.minuten}</td><td>${s.netto}</td><td>${s.tore}</td><td>${s.vorlagen}</td><td>${s.gelb}</td><td>${s.gelbrot}</td><td>${s.rot}</td></tr>`).join('')||'<tr><td colspan="12" class="m">Noch keine Daten</td></tr>'}</table></div>`;
+      if(MT_[sortierung])chartM=sortierung;
       const MT={einsaetze:'Einsätze',startelf:'Einsätze in der Startelf',minuten:'Spielminuten (brutto)',netto:'Spielminuten (netto)',tore:'Tore',vorlagen:'Vorlagen',scorer:'Scorerpunkte (Tore + Vorlagen)',karten:'Karten'};
-      $('#so').closest('.card').insertAdjacentHTML('afterend',spielerBalken(spiele,sortierung,MT[sortierung]));
-      $('#so').value=sortierung;$('#so').onchange=e=>{sortierung=e.target.value;inhalt();};
+      $('#so').closest('.card').insertAdjacentHTML('afterend',spielerBalken(spiele,chartM,MT[chartM]));
+      $('#so').value=chartM;$('#so').onchange=e=>{sortierung=e.target.value;sortAsc=false;inhalt();};
+      B.querySelectorAll('[data-sort]').forEach(th=>th.onclick=()=>{const k=th.dataset.sort;if(sortierung===k)sortAsc=!sortAsc;else{sortierung=k;sortAsc=false;}inhalt();});
     }
     else if(stTab==='tore'){B.innerHTML=torHtml(spiele).h;filter('ta');}
     else if(stTab==='karten')B.innerHTML=kartenHtml(spiele);
