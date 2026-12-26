@@ -209,12 +209,17 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .kzr td{padding:0 0 6px}.kzr[hidden]{display:none}
 .torte{display:flex;align-items:center;gap:16px;margin:10px 0;flex-wrap:wrap}.torte .tl{font-size:14px;line-height:1.7}.torte .tl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .sth{cursor:pointer;white-space:nowrap;user-select:none}.sth.on{color:#1769aa}
+
+.warnk{border-left:5px solid #f5c518;background:#fffbe6}.warnk .kg{border-left:0}
+#undo{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.5);padding:4px 9px;font-size:12px;margin-left:auto;margin-right:8px}
+.sichb{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#fff4cc;border:1px solid #f0d36b;border-radius:12px;margin:10px 12px 0;padding:8px 12px;font-size:13px}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><span class="ver" id="ver">v2.9 · 26.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.0 · 27.12.2026</span></header>
+<div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
 <button data-v="spiele" class="on">Spiele</button>
@@ -231,7 +236,31 @@ if(window.pdfjsLib){
 const KEY='einsatzstat_v1';
 let db=JSON.parse(localStorage.getItem(KEY)||'null')||{spieler:[],spiele:[],teams:[]};
 const KATEGORIEN=['Punktspiel','Pokalspiel','Testspiel'];
-const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
+const LKEY='einsatzstat_lastexport',CKEY='einsatzstat_chg';
+const hist=[];let lastStr=localStorage.getItem(KEY);
+const undoUpd=()=>{const u=document.getElementById('undo');if(u){u.hidden=!hist.length;u.title=hist.length+' Schritte zurück möglich';}};
+const save=()=>{const n=JSON.stringify(db);if(lastStr&&lastStr!==n){hist.push(lastStr);if(hist.length>20)hist.shift();}lastStr=n;localStorage.setItem(KEY,n);try{localStorage.setItem(CKEY,String((+localStorage.getItem(CKEY)||0)+1));}catch(x){}undoUpd();try{sichBanner();}catch(x){}};
+function undo(){
+  if(!hist.length)return;
+  if(!confirm('Letzte Änderung rückgängig machen?'))return;
+  const p=hist.pop();db=JSON.parse(p);lastStr=p;localStorage.setItem(KEY,p);
+  if(openGame&&!db.spiele.some(g=>g.id===openGame)){openGame=null;editGame=false;}
+  undoUpd();show(view);
+}
+function exportDaten(){const blob=new Blob([JSON.stringify(db)],{type:'application/json'}),url=URL.createObjectURL(blob),l=document.createElement('a');l.href=url;l.download='einsatzstatistik-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(l);l.click();l.remove();URL.revokeObjectURL(url);localStorage.setItem(LKEY,new Date().toISOString());localStorage.setItem(CKEY,'0');sichBanner();if(view==='daten')renderDaten();}
+function sichInfo(){const t=localStorage.getItem(LKEY),chg=+localStorage.getItem(CKEY)||0,tage=t?Math.floor((Date.now()-new Date(t))/864e5):null;return {t,chg,tage};}
+function sichBanner(){
+  const el=document.getElementById('sich');if(!el)return;
+  const {t,chg,tage}=sichInfo(),n=db.spiele.length;
+  let msg='';
+  if(!n&&!db.spieler.length)msg='';
+  else if(!t)msg='Du hast noch keine Sicherung exportiert. Die Daten liegen nur in diesem Browser.';
+  else if(tage>=14)msg=`Die letzte Sicherung ist ${tage} Tage alt${chg?` (seitdem ${chg} Änderungen)`:''}.`;
+  else if(chg>=30)msg=`Seit der letzten Sicherung gab es ${chg} Änderungen.`;
+  el.hidden=!msg||openGame||!(view==='spiele'||view==='daten'||view==='stats');
+  el.innerHTML=msg?`<div class="sichb"><span>⚠ ${msg}</span><button class="b s" id="sichgo">Jetzt sichern</button></div>`:'';
+  const g=document.getElementById('sichgo');if(g)g.onclick=exportDaten;
+}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 if(!db.teams)db.teams=[];
 if(!db.teams.length)db.teams=[{id:'t1',name:'1. Mannschaft'},{id:'t2',name:'2. Mannschaft'}];
@@ -2209,13 +2238,14 @@ function torHtml(spiele){
     ${liste.slice().reverse().map(({g,t})=>`<tr><td>${dDE(g.datum)}</td><td>${mn(t.minute)}</td><td>${pn(t.spieler,t.spieler&&kaderSpieler(t.spieler)?nm2(kaderSpieler(t.spieler)):(t.nach!==undefined?`${t.nach}, ${t.vor}`:(t.spielerName||'?')))}</td>${eigen?`<td>${pn(t.assist,t.assist&&kaderSpieler(t.assist)?nm2(kaderSpieler(t.assist)):(t.assistName||'–'))}</td>`:''}<td>${esc(t.art||'Tor')}</td><td>${esc(paarung(g))} ${ergAnz(g)}</td></tr>`).join('')}</table></div></details>`;
   return {h,arten};
 }
-let stFarbe={spieler:'keine',tore:'keine',karten:'kart'};
+let stFarbe={spieler:'keine',tore:'keine',karten:'kart',sr:'rolle'};
 const TEAMCOL=['#257de0','#f47230','#00b894','#8e5bd0','#d63b8f','#7a8b99'];
 const teamCol=t=>{const i=db.teams.findIndex(x=>x.id===t);return TEAMCOL[(i<0?0:i)%TEAMCOL.length];};
 const FARB={
   team:{l:'Mannschaft',order:()=>db.teams.map(t=>t.id),col:teamCol,lab:t=>teamName(t)},
   erg:{l:'Ergebnis',order:()=>['win','draw','loss'],col:k=>({win:'#4aa564',draw:'#1769aa',loss:'#d9605a'})[k],lab:k=>({win:'Sieg',draw:'Unentschieden',loss:'Niederlage'})[k]},
   art:{l:'Einsatzart',order:()=>['start','ein'],col:k=>k==='start'?'#257de0':'#9cc3f0',lab:k=>k==='start'?'Startelf':'Eingewechselt'},
+  rolle:{l:'Rolle',order:()=>['sr','a1','a2'],col:k=>({sr:'#257de0',a1:'#f47230',a2:'#00b894'})[k],lab:k=>({sr:'Schiedsrichter',a1:'1. Assistent',a2:'2. Assistent'})[k]},
   kart:{l:'Kartenart',order:()=>['gelb','gr','rot'],col:k=>({gelb:C_GELB,gr:C_GR,rot:C_ROT})[k],lab:k=>({gelb:'Gelb',gr:'Gelb-Rot',rot:'Rot'})[k]}
 };
 const modeOf=(key,modes)=>{const m=stFarbe[key];return modes.includes(m)&&(m!=='team'||db.teams.length>1)?m:'keine';};
@@ -2256,8 +2286,8 @@ const kartenLegende=`<div class="m" style="display:flex;gap:12px;flex-wrap:wrap;
 function srHtml(spiele){
   const m={};
   spiele.forEach(g=>{normalizeGame(g);const n=String(g.schiedsrichter||'').trim();if(!n)return;
-    const o=m[n.toLowerCase()]||(m[n.toLowerCase()]={name:n,sp:0,eg:0,egr:0,er:0,gg:0,ggr:0,gr:0,pen:0,s:0,u:0,n:0,tore:0});
-    o.sp++;g.karten.forEach(k=>{const e=k.seite!=='gegner';if(k.art==='gelb')e?o.eg++:o.gg++;else if(k.art==='gelb-rot')e?o.egr++:o.ggr++;else e?o.er++:o.gr++;});
+    const o=m[n.toLowerCase()]||(m[n.toLowerCase()]={name:n,sp:0,eg:0,egr:0,er:0,gg:0,ggr:0,gr:0,pen:0,s:0,u:0,n:0,tore:0,gs:[]});
+    o.gs.push(g);o.sp++;g.karten.forEach(k=>{const e=k.seite!=='gegner';if(k.art==='gelb')e?o.eg++:o.gg++;else if(k.art==='gelb-rot')e?o.egr++:o.ggr++;else e?o.er++:o.gr++;});
     o.pen+=g.tore.filter(t=>t.art==='Strafstoß').length;o.tore+=(+g.toreEigen||0)+(+g.toreGegner||0);
     const a=ausgang(g);if(a==='win')o.s++;else if(a==='draw')o.u++;else o.n++;});
   const z=Object.values(m).map(o=>{o.k=o.eg+o.egr+o.er+o.gg+o.ggr+o.gr;o.kp=o.k/o.sp;return o;});
@@ -2272,9 +2302,36 @@ function srHtml(spiele){
   const kb=nach.map(o=>({name:o.name,gelb:o.eg+o.gg,gr:o.egr+o.ggr,rot:o.er+o.gr})).sort((a,b)=>(b.gelb+b.gr+b.rot)-(a.gelb+a.gr+a.rot)||a.name.localeCompare(b.name)),kmx=Math.max(1,...kb.map(o=>o.gelb+o.gr+o.rot));
   h+=`<div class="card"><b>Karten pro Schiedsrichter</b>${kartenBalken(kb,kmx)}${kartenLegende}</div>`;
   h+=`<div class="card" style="overflow-x:auto"><b>Übersicht</b><table><tr><th>Schiedsrichter</th><th>Sp</th><th>S/U/N</th><th>Tore</th><th>Elfm.</th><th colspan="3">Eigene <span class="m">G/GR/R</span></th><th colspan="3">Gegner <span class="m">G/GR/R</span></th><th>Ø Kart.</th></tr>
-    ${nach.map(o=>`<tr><td>${esc(o.name)}</td><td>${o.sp}</td><td>${o.s}/${o.u}/${o.n}</td><td>${o.tore}</td><td>${o.pen}</td><td>${o.eg}</td><td>${o.egr}</td><td>${o.er}</td><td>${o.gg}</td><td>${o.ggr}</td><td>${o.gr}</td><td><b>${f1(o.kp)}</b></td></tr>`).join('')}</table>
+    ${nach.map((o,oi)=>`<tr><td><a class="plink" data-kz="s${oi}">${esc(o.name)}</a></td><td>${o.sp}</td><td>${o.s}/${o.u}/${o.n}</td><td>${o.tore}</td><td>${o.pen}</td><td>${o.eg}</td><td>${o.egr}</td><td>${o.er}</td><td>${o.gg}</td><td>${o.ggr}</td><td>${o.gr}</td><td><b>${f1(o.kp)}</b></td></tr><tr class="kzr" id="kzs${oi}" hidden><td colspan="12">${srSpiele(o.gs.map(g=>({g,rolle:'Schiedsrichter'})))}</td></tr>`).join('')}</table>
     <div class="m" style="margin-top:6px">S/U/N = Bilanz deiner Mannschaft unter diesem Schiedsrichter. Elfm. = Strafstoß-Tore. Es zählen die Spiele der gewählten Filter.</div></div>`;
+  h+=srEinsaetze(spiele);
   return h;
+}
+function srSpiele(items){
+  return items.slice().sort((a,b)=>String(b.g.datum).localeCompare(String(a.g.datum))).map(({g,rolle})=>{
+    const kk=g.karten.length?` · ${g.karten.filter(k=>k.art==='gelb').length} Gelb / ${g.karten.filter(k=>k.art==='gelb-rot').length} Gelb-Rot / ${g.karten.filter(k=>k.art==='rot').length} Rot`:'';
+    return `<div class="kg ${ausgang(g)}" data-gg="${g.id}"><div class="kg1"><span>${dDE(g.datum)} · ${g.ort==='heim'?'Heim':'Auswärts'} · ${esc(rolle)}</span><b>${ergAnz(g)}</b></div><div class="m">${esc(paarung(g))} · ${esc(g.kategorie)}${kk}</div></div>`;}).join('')||'<div class="m">Keine Spiele.</div>';
+}
+// Einsätze aller Offiziellen (Schiedsrichter + Assistenten)
+function srEinsaetze(spiele){
+  const m={},R=[['schiedsrichter','sr','Schiedsrichter'],['assistent1','a1','1. Assistent'],['assistent2','a2','2. Assistent']];
+  spiele.forEach(g=>R.forEach(([f,k,l])=>{const n=String(g[f]||'').trim();if(!n)return;const key=normTxt(n),o=m[key]||(m[key]={name:n,tot:0,dim:{rolle:{}},items:[]});o.tot++;addD(o,'rolle',k);o.items.push({g,rolle:l});}));
+  const z=Object.values(m).sort((a,b)=>b.tot-a.tot||a.name.localeCompare(b.name));
+  if(!z.length)return '';
+  let h=`<div class="card"><b>Einsätze: Schiedsrichter und Assistenten</b><div class="m">Wie oft jemand in welcher Rolle bei deinen Spielen im Einsatz war</div>${teamBalken(z.map(o=>({name:o.name,tot:o.tot,dim:o.dim,tip:[[o.tot,'Einsätze']]})),'sr',['rolle'])}</div>`;
+  h+=`<div class="card" style="overflow-x:auto"><b>Einsätze nach Person</b><table><tr><th>Name</th><th>SR</th><th>A1</th><th>A2</th><th>Σ</th></tr>${z.map((o,i)=>`<tr><td><a class="plink" data-kz="p${i}">${esc(o.name)}</a></td><td>${o.dim.rolle.sr||0}</td><td>${o.dim.rolle.a1||0}</td><td>${o.dim.rolle.a2||0}</td><td><b>${o.tot}</b></td></tr><tr class="kzr" id="kzp${i}" hidden><td colspan="5">${srSpiele(o.items)}</td></tr>`).join('')}</table><div class="m" style="margin-top:6px">Tippe auf einen Namen, um die Spiele zu sehen. SR = Schiedsrichter, A1/A2 = 1. und 2. Assistent.</div></div>`;
+  return h;
+}
+const GELB_WARN=[4,9];
+function gelbWarnung(){
+  const saisons=[...new Set(db.spiele.map(spielSaison))].sort().reverse();
+  const sa=(fSaison&&fSaison.length===1)?fSaison[0]:saisons[0];
+  if(!sa)return '';
+  const m={};
+  db.spiele.filter(g=>g.kategorie==='Punktspiel'&&spielSaison(g)===sa).forEach(g=>{normalizeGame(g);g.karten.forEach(k=>{if(k.seite==='gegner'||k.art!=='gelb'||!k.spieler)return;const o=m[k.spieler]||(m[k.spieler]={id:k.spieler,n:0});o.n++;});});
+  const w=Object.values(m).filter(o=>GELB_WARN.includes(o.n)).sort((a,b)=>b.n-a.n||name(a.id).localeCompare(name(b.id)));
+  if(!w.length)return '';
+  return `<div class="card warnk"><b>⚠ Sperrgefahr durch Gelbe Karten</b><div class="m">Punktspiele der Saison ${esc(sa)}. Bei ${GELB_WARN.join(' und ')} Gelben Karten führt die nächste Gelbe zur Sperre.</div>${w.map(o=>`<div class="kg"><span class="kt gelb"></span> ${pn(o.id,name(o.id))} · <b>${o.n}</b> Gelbe Karten → nächste Gelbe: Sperre</div>`).join('')}</div>`;
 }
 function kartenHtml(spiele){
   const eigen=stSeite==='eigen';
@@ -2291,7 +2348,7 @@ function kartenHtml(spiele){
   const gruende={};liste.forEach(({k})=>{const gk=k.grund||'ohne Grund';gruende[gk]=(gruende[gk]||0)+1;});
   const gz=Object.entries(gruende).sort((a,b)=>b[1]-a[1]),gmax=Math.max(1,...gz.map(x=>x[1]));
   let h=`<div class="card"><div class="row"><div class="seg2"><button data-seite="eigen" class="${eigen?'on':''}">Eigene Karten</button><button data-seite="gegner" class="${!eigen?'on':''}">Gegner</button></div></div>
-    <div class="m field">${liste.length} Karten in dieser Auswahl</div></div>`;
+    <div class="m field">${liste.length} Karten in dieser Auswahl</div></div>`+(eigen?gelbWarnung():'');
   const zk=z.map(o=>({...o,rot:o.rot})),kmax=Math.max(1,...zk.map(o=>o.gelb+o.gr+o.rot));
   if(zk.length)h+=`<div class="card"><b>${eigen?'Karten pro Spieler':'Karten der Gegner'}</b>${farbSel('karten',eigen?['kart','team','erg']:['kart','erg'])}${teamBalken(zk.map(o=>({id:o.id,name:o.name,tot:o.gelb+o.gr+o.rot,dim:o.dim,tip:[[o.gelb+o.gr+o.rot,'Karten'],[o.gelb,'Gelb'],[o.gr,'Gelb-Rot'],[o.rot,'Rot']]})),'karten',eigen?['kart','team','erg']:['kart','erg'])}</div>`;
   const bl=[0,15,30,45,60,75,90].map((a,i,ar)=>({a,e:i<6?ar[i+1]:null})).slice(0,6),bz=bl.map(b=>({l:b.a+'–'+b.e+"'",n:0}));
@@ -2395,7 +2452,8 @@ function renderDaten(){
   const a=$('#app');
   a.innerHTML=`<div class="card"><b>Sicherung</b><div class="m field">Exportiere regelmäßig eine Sicherung. Sie enthält Mannschaften, Kader, Geburtsdaten und alle Spiele.</div><button class="b field" id="ex">Daten exportieren</button></div>
   <div class="card"><b>Import</b><div class="m field">Achtung: Der Import ersetzt alle Daten auf diesem Gerät.</div><input class="field" type="file" id="im" accept=".json,application/json"></div>`;
-  $('#ex').onclick=()=>{const blob=new Blob([JSON.stringify(db)],{type:'application/json'}),url=URL.createObjectURL(blob),l=document.createElement('a');l.href=url;l.download='einsatzstatistik-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(l);l.click();l.remove();URL.revokeObjectURL(url);};
+  $('#ex').onclick=exportDaten;
+  {const {t,chg}=sichInfo();$('#ex').insertAdjacentHTML('afterend',`<div class="m field">${t?'Letzte Sicherung: '+new Date(t).toLocaleDateString('de-DE')+' · seitdem '+chg+' Änderungen':'Noch keine Sicherung exportiert.'}</div>`);}
   $('#im').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.spieler)||!Array.isArray(d.spiele))throw 0;if(!confirm('Alle vorhandenen Daten werden ersetzt. Fortfahren?'))return;localStorage.setItem(KEY,JSON.stringify(d));alert('Import erfolgreich, die App lädt neu');location.reload();}catch(x){alert('Die Datei ist keine gültige Sicherung');}};r.readAsText(f);};
 }
 
@@ -2405,8 +2463,10 @@ function show(v){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   $('#titel').textContent={spiele:'Spiele',teams:'Mannschaften',kader:'Kader',stats:'Statistik',daten:'Daten'}[v];
   ({spiele:renderSpiele,teams:renderTeams,kader:renderKader,stats:renderStats,daten:renderDaten})[v]();
+  sichBanner();undoUpd();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+hist.length=0;lastStr=localStorage.getItem(KEY);
 show('spiele');
 </script>
 </body>
