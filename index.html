@@ -224,7 +224,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.1 · 27.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.2 · 28.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2056,7 +2056,7 @@ function tipBinden(root){
 }
 const teamOrd=(a,b)=>{const i=db.teams.findIndex(t=>t.id===a),j=db.teams.findIndex(t=>t.id===b);return (i<0?999:i)-(j<0?999:j);};
 let sortAsc=false,chartM='einsaetze';
-const MT_={einsaetze:1,startelf:1,minuten:1,netto:1,tore:1,vorlagen:1,scorer:1,karten:1};
+const MT_={siege:1,punkte:1,pps:1,einsaetze:1,startelf:1,minuten:1,netto:1,tore:1,vorlagen:1,scorer:1,karten:1};
 const pn=(id,text)=>id&&kaderSpieler(id)?`<a class="plink" data-prof="${id}">${esc(text)}</a>`:esc(text);
 const tipAttr=(k,z)=>`data-tip="${esc(JSON.stringify({k,z}))}"`;
 
@@ -2232,7 +2232,7 @@ function profilHtml(id,spiele){
   const liste=(titel,sub,rows)=>`<details class="card"><summary><b>${titel}</b> <span class="m">${sub}</span></summary><div class="gzl">${rows.join('')}</div></details>`;
   const rowsAll=P.rows.slice().reverse(), mitE=rowsAll.filter(r=>r.e);
   {const w=mitE.filter(r=>ausgang(r.g)==='win').length,u=mitE.filter(r=>ausgang(r.g)==='draw').length,n=mitE.length-w-u;
-   if(mitE.length)h+=`<div class="card"><b>Bilanz bei seinen Einsätzen</b><div class="m">Ergebnisse der Spiele, in denen er eingesetzt wurde</div>${segBalken([{name:'Siege',v:w,c:C_START},{name:'Unentschieden',v:u,c:C_NEU,tc:C_TX},{name:'Niederlagen',v:n,c:C_EIN,tc:C_TX}])}</div>`;}
+   if(mitE.length)h+=`<div class="card"><b>Bilanz bei seinen Einsätzen</b><div class="m">Ergebnisse der Spiele, in denen er eingesetzt wurde</div>${segBalken([{name:'Siege',v:w,c:C_START},{name:'Unentschieden',v:u,c:C_NEU,tc:C_TX},{name:'Niederlagen',v:n,c:C_EIN,tc:C_TX}])}<div class="m" style="margin-top:6px"><b>${dez((w*3+u)/mitE.length,2)}</b> Punkte pro Spiel (${w*3+u} Punkte aus ${mitE.length} Spielen)</div></div>`;}
   h+=liste('Spiele im Kader',`${P.rows.length} ${P.rows.length===1?'Spiel':'Spiele'}`,rowsAll.map(({g,e})=>zeile(g,e,`<span class="m">${e?(e.start?'Startelf':'eingewechselt '+mn(e.ein)):'Bank, nicht eingesetzt'}${e?` · ${e.netto} / ${e.brutto} Min.`:''}</span>`)));
   const fern=P.alle.filter(r=>!r.e&&!r.bank).slice().reverse();
   if(fern.length)h+=liste('Spiele nicht im Kader',`${fern.length} ${fern.length===1?'Spiel':'Spiele'} der Mannschaft ohne ${esc(s.vorname)}`,fern.map(({g})=>zeile(g,null,`<span class="m">nicht im Kader · ${esc(teamName(g.team))}</span>`)));
@@ -2305,10 +2305,15 @@ function teamBalken(rows,key,modes,fmt){
   return `<div class="bars">${body}</div>${leg}`;
 }
 function spielerBalken(spiele,metrik,titel){
+  if(metrik==='pps'){
+    const m={};spiele.forEach(g=>{const pk=ausgang(g)==='win'?3:ausgang(g)==='draw'?1:0;new Set([...g.startelf.map(x=>x.spieler),...g.wechsel.map(w=>w.rein)]).forEach(id=>{if(!einsatz(g,id))return;const o=m[id]||(m[id]={id,name:name(id),p:0,n:0});o.p+=pk;o.n++;});});
+    const rows=Object.values(m).map(o=>({id:o.id,name:o.name,tot:o.p/o.n,n:o.n,tip:[[dez(o.p/o.n,2),'Punkte pro Spiel'],[o.p,'Punkte'],[o.n,'Einsätze']]})).sort((a,b)=>b.tot-a.tot||b.n-a.n||a.name.localeCompare(b.name));
+    return rows.length?`<div class="card"><b>${titel}</b><div class="m">Sieg 3, Unentschieden 1, Niederlage 0 Punkte – gezählt werden die Spiele, in denen er eingesetzt wurde.</div>${teamBalken(rows,'spieler',[],x=>dez(x,2))}</div>`:'';
+  }
   const m={},modes=['team','erg',...(metrik==='einsaetze'||metrik==='minuten'||metrik==='netto'?['art']:[])];
   spiele.forEach(g=>{normalizeGame(g);const ids=new Set([...g.startelf.map(x=>x.spieler),...g.wechsel.map(w=>w.rein)]);
     ids.forEach(id=>{const e=einsatz(g,id);if(!e)return;
-      const v=metrik==='einsaetze'?1:metrik==='startelf'?(e.start?1:0):metrik==='minuten'?e.brutto:metrik==='netto'?e.netto:metrik==='tore'?e.tore.length:metrik==='vorlagen'?e.vorlagen.length:metrik==='karten'?e.karten.length:e.tore.length+e.vorlagen.length;
+      const v=metrik==='siege'?(ausgang(g)==='win'?1:0):metrik==='punkte'?(ausgang(g)==='win'?3:ausgang(g)==='draw'?1:0):metrik==='einsaetze'?1:metrik==='startelf'?(e.start?1:0):metrik==='minuten'?e.brutto:metrik==='netto'?e.netto:metrik==='tore'?e.tore.length:metrik==='vorlagen'?e.vorlagen.length:metrik==='karten'?e.karten.length:e.tore.length+e.vorlagen.length;
       if(!v)return;const o=m[id]||(m[id]={id,name:name(id),tot:0,tip:[]});o.tot+=v;addD(o,'team',g.team,v);addD(o,'erg',ausgang(g),v);addD(o,'art',e.start?'start':'ein',v);});});
   const rows=Object.values(m).sort((a,b)=>b.tot-a.tot||a.name.localeCompare(b.name));
   if(!rows.length)return '';
@@ -2468,12 +2473,14 @@ function renderStats(){
     $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';if(window.kfSum)kfSum();
     if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};const rv=$('#rvg');if(rv)rv.onchange=()=>{stVergl=rv.value;inhalt();};}
     else if(stTab==='spieler'){
-      liste.forEach(x=>{x.scorer=x.tore+x.vorlagen;x.karten=x.gelb+x.gelbrot+x.rot;});liste.sort((x,y)=>(sortierung==='name'?name(x.id).localeCompare(name(y.id)):y[sortierung]-x[sortierung])*(sortAsc?-1:1)||name(x.id).localeCompare(name(y.id)));
-      B.innerHTML=`<div class="card"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten (brutto)</option><option value="netto">nach Minuten (netto)</option><option value="tore">nach Toren</option><option value="vorlagen">nach Vorlagen</option><option value="scorer">nach Scorerpunkten</option><option value="karten">nach Karten</option></select></div>
-      <div class="card" style="overflow-x:auto"><div class="m" style="margin-bottom:6px">Tippe auf einen Spieler für das Profil mit Diagrammen. Minuten brutto = inkl. Nachspielzeit, netto = ohne (max. 90).</div><table><tr>${[['name','Spieler'],['einsaetze','Eins.'],['startelf','Start'],['ein','Ein'],['aus','Aus'],['minuten','Min brutto'],['netto','Min netto'],['tore','Tore'],['vorlagen','Vorl.'],['gelb','G'],['gelbrot','GR'],['rot','R']].map(([k,l])=>`<th class="sth ${sortierung===k?'on':''}" data-sort="${k}">${l}${sortierung===k?(sortAsc?' ▲':' ▼'):''}</th>`).join('')}</tr>
-      ${liste.map(s=>`<tr><td><a class="plink" data-prof="${s.id}">${esc(name(s.id))}</a></td><td>${s.einsaetze}</td><td>${s.startelf}</td><td>${s.ein}</td><td>${s.aus}</td><td>${s.minuten}</td><td>${s.netto}</td><td>${s.tore}</td><td>${s.vorlagen}</td><td>${s.gelb}</td><td>${s.gelbrot}</td><td>${s.rot}</td></tr>`).join('')||'<tr><td colspan="12" class="m">Noch keine Daten</td></tr>'}</table></div>`;
+      {const bi={};spiele.forEach(g=>{const a=ausgang(g);new Set([...g.startelf.map(p=>p.spieler),...g.wechsel.map(w=>w.rein)]).forEach(id=>{if(!einsatz(g,id))return;const o=bi[id]||(bi[id]={s:0,u:0,n:0});if(a==='win')o.s++;else if(a==='draw')o.u++;else o.n++;});});
+       liste.forEach(x=>{const o=bi[x.id]||{s:0,u:0,n:0};x.s=o.s;x.u=o.u;x.n=o.n;x.punkte=o.s*3+o.u;x.siege=o.s;x.pps=x.einsaetze?x.punkte/x.einsaetze:0;});}
+      liste.forEach(x=>{x.scorer=x.tore+x.vorlagen;x.karten=x.gelb+x.gelbrot+x.rot;});liste.sort((x,y)=>(sortierung==='name'?name(x.id).localeCompare(name(y.id)):y[sortierung]-x[sortierung])*(sortAsc?-1:1)||(sortierung==='pps'?(y.einsaetze-x.einsaetze)*(sortAsc?-1:1):0)||name(x.id).localeCompare(name(y.id)));
+      B.innerHTML=`<div class="card"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten (brutto)</option><option value="netto">nach Minuten (netto)</option><option value="tore">nach Toren</option><option value="vorlagen">nach Vorlagen</option><option value="scorer">nach Scorerpunkten</option><option value="karten">nach Karten</option><option value="siege">nach Siegen bei Einsätzen</option><option value="punkte">nach Punkten bei Einsätzen</option><option value="pps">nach Punkten pro Spiel</option></select></div>
+      <div class="card" style="overflow-x:auto"><div class="m" style="margin-bottom:6px">Tippe auf einen Spieler für das Profil mit Diagrammen. Minuten brutto = inkl. Nachspielzeit, netto = ohne (max. 90).</div><table><tr>${[['name','Spieler'],['einsaetze','Eins.'],['startelf','Start'],['ein','Ein'],['aus','Aus'],['minuten','Min brutto'],['netto','Min netto'],['tore','Tore'],['vorlagen','Vorl.'],['gelb','G'],['gelbrot','GR'],['rot','R'],['s','S'],['u','U'],['n','N'],['pps','Pkt/Sp']].map(([k,l])=>`<th class="sth ${sortierung===k?'on':''}" data-sort="${k}">${l}${sortierung===k?(sortAsc?' ▲':' ▼'):''}</th>`).join('')}</tr>
+      ${liste.map(s=>`<tr><td><a class="plink" data-prof="${s.id}">${esc(name(s.id))}</a></td><td>${s.einsaetze}</td><td>${s.startelf}</td><td>${s.ein}</td><td>${s.aus}</td><td>${s.minuten}</td><td>${s.netto}</td><td>${s.tore}</td><td>${s.vorlagen}</td><td>${s.gelb}</td><td>${s.gelbrot}</td><td>${s.rot}</td><td>${s.s}</td><td>${s.u}</td><td>${s.n}</td><td>${dez(s.pps,2)}</td></tr>`).join('')||'<tr><td colspan="12" class="m">Noch keine Daten</td></tr>'}</table></div>`;
       if(MT_[sortierung])chartM=sortierung;
-      const MT={einsaetze:'Einsätze',startelf:'Einsätze in der Startelf',minuten:'Spielminuten (brutto)',netto:'Spielminuten (netto)',tore:'Tore',vorlagen:'Vorlagen',scorer:'Scorerpunkte (Tore + Vorlagen)',karten:'Karten'};
+      const MT={einsaetze:'Einsätze',startelf:'Einsätze in der Startelf',minuten:'Spielminuten (brutto)',netto:'Spielminuten (netto)',tore:'Tore',vorlagen:'Vorlagen',scorer:'Scorerpunkte (Tore + Vorlagen)',karten:'Karten',siege:'Siege bei Einsätzen',punkte:'Punkte bei Einsätzen (Sieg 3, Unentschieden 1)',pps:'Punkte pro Spiel (bei Einsätzen)'};
       $('#so').closest('.card').insertAdjacentHTML('afterend',spielerBalken(spiele,chartM,MT[chartM]));
       $('#so').value=chartM;$('#so').onchange=e=>{sortierung=e.target.value;sortAsc=false;inhalt();};
       B.querySelectorAll('[data-sort]').forEach(th=>th.onclick=()=>{const k=th.dataset.sort;if(sortierung===k)sortAsc=!sortAsc;else{sortierung=k;sortAsc=false;}inhalt();});
