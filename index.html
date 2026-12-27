@@ -213,12 +213,18 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .warnk{border-left:5px solid #f5c518;background:#fffbe6}.warnk .kg{border-left:0}
 #undo{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.5);padding:4px 9px;font-size:12px;margin-left:auto;margin-right:8px}
 .sichb{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#fff4cc;border:1px solid #f0d36b;border-radius:12px;margin:10px 12px 0;padding:8px 12px;font-size:13px}
+.rl{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:3px;margin-right:4px}
+.fwrap{position:sticky;top:var(--hh,56px);z-index:4;background:var(--bg,#f2f5f8);padding:6px 0 4px;margin:-4px 0 4px}
+.fsum{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid #dbe3ea;border-radius:12px;padding:9px 12px;font-size:13px;color:inherit;font-family:inherit;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.fsum span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fsum .m{white-space:nowrap}
+.fpanel[hidden]{display:none!important}.fpanel{margin-top:6px;max-height:75vh;overflow:visible}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.0 · 27.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.1 · 27.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2154,6 +2160,42 @@ function segBalken(teile){
 }
 
 // --- Spielerprofil: Seite ---
+// ---------- Netzdiagramm ----------
+let stVergl='';
+const RADAR=[['Einsatzquote','einsatz',v=>Math.round(v*100)+' %'],['Startelf-Quote','start',v=>Math.round(v*100)+' %'],['Eingewechselt','einw',v=>Math.round(v*100)+' %'],['Ausgewechselt','aus',v=>Math.round(v*100)+' %'],['Spielzeit / Spiel','zeit',v=>dez(v,0)+' Min'],['Tore / Spiel','tore',v=>dez(v,2)],['Vorlagen / Spiel','vor',v=>dez(v,2)],['Gelbe / Spiel','gelb',v=>dez(v,2)]];
+function radarWerte(id,spiele){
+  const P=profilDaten(id,spiele);if(!P.n)return null;
+  const ein=P.rows.filter(r=>r.e),aus=ein.filter(r=>r.g.wechsel.some(w=>w.raus===id)).length;
+  return {n:P.n,einsatz:P.teamSpiele?P.n/P.teamSpiele:0,start:P.start/P.n,einw:P.einw/P.n,aus:aus/P.n,zeit:P.netto/P.n,tore:P.tore/P.n,vor:P.vorlagen/P.n,gelb:P.gelb/P.n};
+}
+function radarHtml(id,spiele){
+  const ids=db.spieler.filter(sp=>spiele.some(g=>einsatz(g,sp.id))).map(sp=>sp.id);
+  const W={};ids.forEach(i=>{W[i]=radarWerte(i,spiele);});
+  if(!W[id])return '';
+  let pool=ids.filter(i=>W[i]&&W[i].n>=3);if(pool.length<3)pool=ids.filter(i=>W[i]);
+  const mx={},av={};
+  RADAR.forEach(([,k])=>{mx[k]=Math.max(1e-9,...pool.map(i=>W[i][k]));av[k]=pool.reduce((a,i)=>a+W[i][k],0)/pool.length;});
+  const vg=stVergl&&W[stVergl]&&stVergl!==id?stVergl:'';
+  const N=RADAR.length,cx=170,cy=150,R=100,ang=i=>-Math.PI/2+i*2*Math.PI/N;
+  const pt=(i,f)=>[cx+R*f*Math.cos(ang(i)),cy+R*f*Math.sin(ang(i))];
+  const poly=(vals,cls,col,fill)=>`<polygon points="${vals.map((f,i)=>pt(i,Math.min(1,f)).map(x=>x.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${col}" stroke-width="2" ${cls}/>`;
+  const norm=w=>RADAR.map(([,k])=>w[k]/mx[k]);
+  let svg=[.25,.5,.75,1].map(r=>`<polygon points="${RADAR.map((_,i)=>pt(i,r).map(x=>x.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#d5dde5" stroke-width="1"/>`).join('');
+  svg+=RADAR.map((_,i)=>`<line x1="${cx}" y1="${cy}" x2="${pt(i,1)[0].toFixed(1)}" y2="${pt(i,1)[1].toFixed(1)}" stroke="#d5dde5"/>`).join('');
+  svg+=poly(RADAR.map(([,k])=>av[k]/mx[k]),'stroke-dasharray="5 4"','#7a8b99','none');
+  if(vg)svg+=poly(norm(W[vg]),'','#f47230','rgba(244,114,48,.18)');
+  svg+=poly(norm(W[id]),'','#257de0','rgba(37,125,224,.25)');
+  const dots=(w,col,nm)=>norm(w).map((f,i)=>{const [x,y]=pt(i,Math.min(1,f));return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${col}" stroke="#fff" stroke-width="1.5" ${tipAttr(nm+' · '+RADAR[i][0],[[RADAR[i][2](w[RADAR[i][1]]),'Wert'],[Math.round(f*100)+' %','vom Bestwert']])}/>`;}).join('');
+  svg+=dots(W[id],'#257de0',name(id));if(vg)svg+=dots(W[vg],'#f47230',name(vg));
+  svg+=RADAR.map(([l],i)=>{const [x,y]=pt(i,1.17),a=Math.cos(ang(i));return `<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" font-size="11" fill="#44505c" text-anchor="${Math.abs(a)<.2?'middle':a>0?'start':'end'}">${l}</text>`;}).join('');
+  const opts=pool.filter(i=>i!==id).concat(ids.includes(vg)&&!pool.includes(vg)?[vg]:[]).sort((a,b)=>name(a).localeCompare(name(b)));
+  return `<div class="card"><b>Netzdiagramm</b><div class="m">Alle Achsen pro Spiel, 100 % = Bestwert unter den Spielern der Auswahl (mind. 3 Einsätze). Gestrichelt: Durchschnitt.</div>
+    <div class="field"><select id="rvg"><option value="">Kein Vergleich</option>${opts.map(i=>`<option value="${i}" ${i===vg?'selected':''}>Vergleich: ${esc(name(i))}</option>`).join('')}</select></div>
+    <svg viewBox="-45 0 430 300" width="100%" role="img" aria-label="Netzdiagramm">${svg}</svg>
+    <div class="m" style="display:flex;gap:12px;flex-wrap:wrap"><span><i class="rl" style="background:#257de0"></i> ${esc(name(id))}</span>${vg?`<span><i class="rl" style="background:#f47230"></i> ${esc(name(vg))}</span>`:''}<span><i class="rl" style="background:#7a8b99"></i> Ø</span></div>
+    <div style="overflow-x:auto;margin-top:8px"><table><tr><th>Achse</th><th>${esc(name(id))}</th>${vg?`<th>${esc(name(vg))}</th>`:''}<th>Ø</th><th>Best</th></tr>${RADAR.map(([l,k,f])=>`<tr><td>${l}</td><td><b>${f(W[id][k])}</b></td>${vg?`<td>${f(W[vg][k])}</td>`:''}<td>${f(av[k])}</td><td>${f(mx[k])}</td></tr>`).join('')}</table></div>
+    <div class="m" style="margin-top:6px">Einsatzquote = Einsätze / Spiele seiner Mannschaft. Start-, Eingewechselt- und Ausgewechselt-Quote beziehen sich auf seine Einsätze. Bei Gelben Karten ist „mehr“ nicht besser.</div></div>`;
+}
 function profilHtml(id,spiele){
   const s=kaderSpieler(id);
   if(!s)return '<div class="card m">Spieler nicht gefunden.</div>';
@@ -2171,6 +2213,7 @@ function profilHtml(id,spiele){
     ${kpi('Scorerpunkte',P.tore+P.vorlagen)}${kpi('Tore pro 90 Min',P.netto?dez(P.tore/P.netto*90,2):'–')}
     ${kpi('Karten',`<span class="kt gelb"></span>${P.gelb} <span class="kt gelb-rot"></span>${P.gr} <span class="kt rot"></span>${P.rot}`)}${kpi('Längste Startelf-Serie',P.serie,' Spiele')}
   </div><div class="m" style="margin-top:6px">Aktuelle Serie in der Startelf: ${P.serieAktuell}. Alle Werte beziehen sich auf die gewählten Filter. „Von“ zählt die Spiele, in denen er im Spieltagskader stand (Startelf oder Bank). Die Serie zählt alle Spiele seiner Mannschaft(en). Scorerpunkte = Tore + Vorlagen.</div></div>`;
+  h+=radarHtml(id,spiele);
   h+=`<div class="card"><b>Einsatzquote</b><div class="m" style="margin-bottom:8px">Anteil an den ${P.spiele} Spielen, in denen er im Kader stand</div>${segBalken([
     {name:'Startelf',v:P.start,c:C_START},{name:'Eingewechselt',v:P.einw,c:C_EIN,tc:C_TX},{name:'Nicht eingesetzt (Bank)',v:P.bankOhne,c:C_NEU,tc:C_TX}])}</div>`;
   h+=`<div class="card"><b>Spielzeit pro Spiel</b><div class="m">Minuten netto, ältestes Spiel links. Punkte über dem Balken sind Tore. Tippe auf ein Spiel für Details.</div>
@@ -2283,15 +2326,19 @@ function kartenBalken(z,max){
   return `<div class="bars">${z.map(o=>`<div class="br" ${tipAttr(o.name,[[o.gelb+o.gr+o.rot,'Karten'],[o.gelb,'Gelb'],[o.gr,'Gelb-Rot'],[o.rot,'Rot']])}><span class="bn">${pn(o.id,o.name)}</span><span class="bt kbt">${[[o.gelb,C_GELB],[o.gr,C_GR],[o.rot,C_ROT]].filter(x=>x[0]).map(([n,c])=>`<i style="width:${n/max*100}%;background:${c}"></i>`).join('')}</span><span class="bv">${o.gelb+o.gr+o.rot}</span></div>`).join('')}</div>`;
 }
 const kartenLegende=`<div class="m" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px"><span><span class="kt gelb"></span> Gelb</span><span><span class="kt gelb-rot"></span> Gelb-Rot</span><span><span class="kt rot"></span> Rot</span></div>`;
+const okN=n=>{n=String(n||'').trim();return /^[-–—.\s]*$|^(keine?|k\.?\s?a\.?|n\/a|unbekannt)$/i.test(n)?'':n;};
+let srSort={a:['sp',false],b:['tot',false]};
+const srTh=(t,cols,cur)=>cols.map(([k,l])=>`<th class="sth ${cur[0]===k?'on':''}" data-srs="${t}:${k}">${l}${cur[0]===k?(cur[1]?' ▲':' ▼'):''}</th>`).join('');
+const srCmp=(cur)=>(x,y)=>{const k=cur[0],d=cur[1]?-1:1;return (k==='name'?x.name.localeCompare(y.name):(y[k]-x[k]))*d||x.name.localeCompare(y.name);};
 function srHtml(spiele){
   const m={};
-  spiele.forEach(g=>{normalizeGame(g);const n=String(g.schiedsrichter||'').trim();if(!n)return;
+  spiele.forEach(g=>{normalizeGame(g);const n=okN(g.schiedsrichter);if(!n)return;
     const o=m[n.toLowerCase()]||(m[n.toLowerCase()]={name:n,sp:0,eg:0,egr:0,er:0,gg:0,ggr:0,gr:0,pen:0,s:0,u:0,n:0,tore:0,gs:[]});
     o.gs.push(g);o.sp++;g.karten.forEach(k=>{const e=k.seite!=='gegner';if(k.art==='gelb')e?o.eg++:o.gg++;else if(k.art==='gelb-rot')e?o.egr++:o.ggr++;else e?o.er++:o.gr++;});
     o.pen+=g.tore.filter(t=>t.art==='Strafstoß').length;o.tore+=(+g.toreEigen||0)+(+g.toreGegner||0);
     const a=ausgang(g);if(a==='win')o.s++;else if(a==='draw')o.u++;else o.n++;});
   const z=Object.values(m).map(o=>{o.k=o.eg+o.egr+o.er+o.gg+o.ggr+o.gr;o.kp=o.k/o.sp;return o;});
-  const ohne=spiele.filter(g=>!String(g.schiedsrichter||'').trim()).length;
+  const ohne=spiele.filter(g=>!okN(g.schiedsrichter)).length;
   if(!z.length)return `<div class="card m">In dieser Auswahl ist bei keinem Spiel ein Schiedsrichter erfasst.</div>`;
   const f1=x=>x.toFixed(1).replace('.',',');
   const nach=z.slice().sort((a,b)=>b.sp-a.sp||b.k-a.k||a.name.localeCompare(b.name)),mx=Math.max(1,...nach.map(o=>o.sp));
@@ -2301,9 +2348,9 @@ function srHtml(spiele){
   h+=`<div class="card"><b>Karten pro Spiel (Ø)</b><div class="m">Alle Karten beider Mannschaften, geteilt durch die Zahl der Spiele</div><div class="bars">${kz.map(o=>`<div class="br" ${tipAttr(o.name,[[f1(o.kp),'Karten pro Spiel'],[o.k,'Karten'],[o.sp,'Spiele']])}><span class="bn">${esc(o.name)}</span><span class="bt"><i style="width:${o.kp/mk*100}%;background:${C_EIN}"></i></span><span class="bv" style="flex-basis:38px">${f1(o.kp)}</span></div>`).join('')}</div></div>`;
   const kb=nach.map(o=>({name:o.name,gelb:o.eg+o.gg,gr:o.egr+o.ggr,rot:o.er+o.gr})).sort((a,b)=>(b.gelb+b.gr+b.rot)-(a.gelb+a.gr+a.rot)||a.name.localeCompare(b.name)),kmx=Math.max(1,...kb.map(o=>o.gelb+o.gr+o.rot));
   h+=`<div class="card"><b>Karten pro Schiedsrichter</b>${kartenBalken(kb,kmx)}${kartenLegende}</div>`;
-  h+=`<div class="card" style="overflow-x:auto"><b>Übersicht</b><table><tr><th>Schiedsrichter</th><th>Sp</th><th>S/U/N</th><th>Tore</th><th>Elfm.</th><th colspan="3">Eigene <span class="m">G/GR/R</span></th><th colspan="3">Gegner <span class="m">G/GR/R</span></th><th>Ø Kart.</th></tr>
-    ${nach.map((o,oi)=>`<tr><td><a class="plink" data-kz="s${oi}">${esc(o.name)}</a></td><td>${o.sp}</td><td>${o.s}/${o.u}/${o.n}</td><td>${o.tore}</td><td>${o.pen}</td><td>${o.eg}</td><td>${o.egr}</td><td>${o.er}</td><td>${o.gg}</td><td>${o.ggr}</td><td>${o.gr}</td><td><b>${f1(o.kp)}</b></td></tr><tr class="kzr" id="kzs${oi}" hidden><td colspan="12">${srSpiele(o.gs.map(g=>({g,rolle:'Schiedsrichter'})))}</td></tr>`).join('')}</table>
-    <div class="m" style="margin-top:6px">S/U/N = Bilanz deiner Mannschaft unter diesem Schiedsrichter. Elfm. = Strafstoß-Tore. Es zählen die Spiele der gewählten Filter.</div></div>`;
+  h+=`<div class="card" style="overflow-x:auto"><b>Übersicht</b><table><tr>${srTh('a',[['name','Schiedsrichter'],['sp','Sp'],['s','S/U/N'],['tore','Tore'],['pen','Elfm.'],['eg','E gelb'],['egr','E GR'],['er','E rot'],['gg','G gelb'],['ggr','G GR'],['gr','G rot'],['kp','Ø Kart.']],srSort.a)}</tr>
+    ${nach.slice().sort(srCmp(srSort.a)).map((o,oi)=>`<tr><td><a class="plink" data-kz="s${oi}">${esc(o.name)}</a></td><td>${o.sp}</td><td>${o.s}/${o.u}/${o.n}</td><td>${o.tore}</td><td>${o.pen}</td><td>${o.eg}</td><td>${o.egr}</td><td>${o.er}</td><td>${o.gg}</td><td>${o.ggr}</td><td>${o.gr}</td><td><b>${f1(o.kp)}</b></td></tr><tr class="kzr" id="kzs${oi}" hidden><td colspan="12">${srSpiele(o.gs.map(g=>({g,rolle:'Schiedsrichter'})))}</td></tr>`).join('')}</table>
+    <div class="m" style="margin-top:6px">E = eigene, G = gegnerische Karten (gelb, Gelb-Rot, rot). S/U/N = Bilanz deiner Mannschaft unter diesem Schiedsrichter. Elfm. = Strafstoß-Tore. Es zählen die Spiele der gewählten Filter.</div></div>`;
   h+=srEinsaetze(spiele);
   return h;
 }
@@ -2315,11 +2362,11 @@ function srSpiele(items){
 // Einsätze aller Offiziellen (Schiedsrichter + Assistenten)
 function srEinsaetze(spiele){
   const m={},R=[['schiedsrichter','sr','Schiedsrichter'],['assistent1','a1','1. Assistent'],['assistent2','a2','2. Assistent']];
-  spiele.forEach(g=>R.forEach(([f,k,l])=>{const n=String(g[f]||'').trim();if(!n)return;const key=normTxt(n),o=m[key]||(m[key]={name:n,tot:0,dim:{rolle:{}},items:[]});o.tot++;addD(o,'rolle',k);o.items.push({g,rolle:l});}));
-  const z=Object.values(m).sort((a,b)=>b.tot-a.tot||a.name.localeCompare(b.name));
+  spiele.forEach(g=>R.forEach(([f,k,l])=>{const n=okN(g[f]);if(!n)return;const key=normTxt(n),o=m[key]||(m[key]={name:n,tot:0,dim:{rolle:{}},items:[]});o.tot++;addD(o,'rolle',k);o.items.push({g,rolle:l});}));
+  const z=Object.values(m).map(o=>{o.sr=o.dim.rolle.sr||0;o.a1=o.dim.rolle.a1||0;o.a2=o.dim.rolle.a2||0;return o;}).sort((a,b)=>b.tot-a.tot||a.name.localeCompare(b.name));
   if(!z.length)return '';
   let h=`<div class="card"><b>Einsätze: Schiedsrichter und Assistenten</b><div class="m">Wie oft jemand in welcher Rolle bei deinen Spielen im Einsatz war</div>${teamBalken(z.map(o=>({name:o.name,tot:o.tot,dim:o.dim,tip:[[o.tot,'Einsätze']]})),'sr',['rolle'])}</div>`;
-  h+=`<div class="card" style="overflow-x:auto"><b>Einsätze nach Person</b><table><tr><th>Name</th><th>SR</th><th>A1</th><th>A2</th><th>Σ</th></tr>${z.map((o,i)=>`<tr><td><a class="plink" data-kz="p${i}">${esc(o.name)}</a></td><td>${o.dim.rolle.sr||0}</td><td>${o.dim.rolle.a1||0}</td><td>${o.dim.rolle.a2||0}</td><td><b>${o.tot}</b></td></tr><tr class="kzr" id="kzp${i}" hidden><td colspan="5">${srSpiele(o.items)}</td></tr>`).join('')}</table><div class="m" style="margin-top:6px">Tippe auf einen Namen, um die Spiele zu sehen. SR = Schiedsrichter, A1/A2 = 1. und 2. Assistent.</div></div>`;
+  h+=`<div class="card" style="overflow-x:auto"><b>Einsätze nach Person</b><table><tr>${srTh('b',[['name','Name'],['sr','SR'],['a1','A1'],['a2','A2'],['tot','Σ']],srSort.b)}</tr>${z.slice().sort(srCmp(srSort.b)).map((o,i)=>`<tr><td><a class="plink" data-kz="p${i}">${esc(o.name)}</a></td><td>${o.dim.rolle.sr||0}</td><td>${o.dim.rolle.a1||0}</td><td>${o.dim.rolle.a2||0}</td><td><b>${o.tot}</b></td></tr><tr class="kzr" id="kzp${i}" hidden><td colspan="5">${srSpiele(o.items)}</td></tr>`).join('')}</table><div class="m" style="margin-top:6px">Tippe auf einen Namen, um die Spiele zu sehen. SR = Schiedsrichter, A1/A2 = 1. und 2. Assistent.</div></div>`;
   return h;
 }
 const GELB_WARN=[4,9];
@@ -2418,8 +2465,8 @@ function renderStats(){
   };
   const inhalt=()=>{
     const B=$('#stbody'),{spiele,liste}=berechne();
-    $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';
-    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};}
+    $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';if(window.kfSum)kfSum();
+    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};const rv=$('#rvg');if(rv)rv.onchange=()=>{stVergl=rv.value;inhalt();};}
     else if(stTab==='spieler'){
       liste.forEach(x=>{x.scorer=x.tore+x.vorlagen;x.karten=x.gelb+x.gelbrot+x.rot;});liste.sort((x,y)=>(sortierung==='name'?name(x.id).localeCompare(name(y.id)):y[sortierung]-x[sortierung])*(sortAsc?-1:1)||name(x.id).localeCompare(name(y.id)));
       B.innerHTML=`<div class="card"><select id="so"><option value="einsaetze">Sortiert nach Einsätzen</option><option value="startelf">nach Startelf</option><option value="minuten">nach Minuten (brutto)</option><option value="netto">nach Minuten (netto)</option><option value="tore">nach Toren</option><option value="vorlagen">nach Vorlagen</option><option value="scorer">nach Scorerpunkten</option><option value="karten">nach Karten</option></select></div>
@@ -2436,6 +2483,7 @@ function renderStats(){
     else if(stTab==='sr')B.innerHTML=srHtml(spiele);
     else if(stTab==='bilanz')B.innerHTML=bilanzHtml(spiele);
     else if(stTab==='gegner')B.innerHTML=gegnerHtml(spiele);
+    B.querySelectorAll('[data-srs]').forEach(th=>th.onclick=()=>{const [t,k]=th.dataset.srs.split(':'),c=srSort[t];if(c[0]===k)c[1]=!c[1];else srSort[t]=[k,k==='name'];inhalt();});
     B.querySelectorAll('[data-kz]').forEach(l=>l.onclick=()=>{const r=B.querySelector('#kz'+l.dataset.kz);r.hidden=!r.hidden;});
     B.querySelectorAll('[data-farbe]').forEach(c=>c.onchange=()=>{stFarbe[c.dataset.farbe]=c.value;inhalt();});
     B.querySelectorAll('[data-prof]').forEach(l=>l.onclick=()=>{stProfil=l.dataset.prof;inhalt();scrollTo(0,0);});
@@ -2466,6 +2514,27 @@ function show(v){
   sichBanner();undoUpd();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+let fOpen=false;const _sh=show;show=function(v){fOpen=false;_sh(v);};
+function kompakt(){
+  const a=document.getElementById('app'),card=a.firstElementChild;
+  if(!card||!card.classList.contains('card')||!(card.querySelector('#gfs')||card.querySelector('#w_fs')))return;
+  const hh=document.querySelector('header').offsetHeight;document.documentElement.style.setProperty('--hh',hh+'px');
+  const w=document.createElement('div');w.className='fwrap';
+  const sum=document.createElement('button');sum.type='button';sum.className='fsum';
+  a.insertBefore(w,card);w.appendChild(sum);w.appendChild(card);
+  card.classList.add('fpanel');card.hidden=!fOpen;
+  const upd=()=>{
+    let parts;
+    if(card.querySelector('#w_fs'))parts=[fSaison.join(', '),fKat.join(', '),fTeam.map(teamName).join(', ')].filter(Boolean);
+    else parts=[...card.querySelectorAll('select')].map(x=>x.selectedOptions[0]?x.selectedOptions[0].textContent:'').filter(t=>t&&!/^Alle /.test(t));
+    const cnt=(card.querySelector('#scount')||[...card.querySelectorAll('.m')].find(x=>/Spiele/.test(x.textContent))||{}).textContent||'';
+    sum.innerHTML=`<span>🔽 Filter: <b>${parts.length?esc(parts.join(' · ')):'alle Spiele'}</b></span><span class="m">${esc(cnt.replace(' in dieser Auswahl',''))} ${fOpen?'▴':'▾'}</span>`;
+  };
+  sum.onclick=()=>{fOpen=!fOpen;card.hidden=!fOpen;upd();};
+  window.kfSum=upd;upd();
+}
+{const _a=renderSpiele;renderSpiele=function(){_a.apply(this,arguments);kompakt();};
+ const _b=renderStats;renderStats=function(){_b.apply(this,arguments);kompakt();};}
 hist.length=0;lastStr=localStorage.getItem(KEY);
 show('spiele');
 </script>
