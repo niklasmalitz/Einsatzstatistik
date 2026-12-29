@@ -221,12 +221,13 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .fpanel[hidden]{display:none!important}.fpanel{margin-top:6px;max-height:75vh;overflow:visible}
 .gsuch{width:100%;box-sizing:border-box;margin-top:6px;padding:9px 12px;border:1px solid #dbe3ea;border-radius:12px;font-size:14px;background:#fff}
 .hk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.hk>div{background:#f2f6fa;border-radius:12px;padding:10px}.hk b{font-size:13px}.hk .hr{display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-top:4px}.hk .hr span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hk .m{font-size:11px}
+.frow{display:flex;gap:8px;align-items:stretch}.frow .fsum{flex:1;min-width:0}.frow #plus{flex:0 0 auto;width:46px;padding:0;font-size:22px;margin:0;border-radius:12px}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.3 · 28.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.4 · 30.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -237,21 +238,48 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <button data-v="daten">Daten</button>
 </nav>
 <script>
+window.__IDBREC=null;
+(function(){
+  let fertig=false;
+  const run=()=>{const s=document.createElement('script');s.textContent=document.getElementById('appsrc').textContent;document.body.appendChild(s);};
+  const once=()=>{if(fertig)return;fertig=true;if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();};
+  setTimeout(once,3000);
+  try{const r=indexedDB.open('einsatzstat',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');
+    r.onsuccess=()=>{try{const q=r.result.transaction('kv').objectStore('kv').get('db');q.onsuccess=()=>{window.__IDBREC=q.result||null;once();};q.onerror=once;}catch(e){once();}};
+    r.onerror=once;r.onblocked=once;}catch(e){once();}
+})();
+</script>
+<script type="text/plain" id="appsrc">
 if(window.pdfjsLib){
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
 const KEY='einsatzstat_v1';
-let db=JSON.parse(localStorage.getItem(KEY)||'null')||{spieler:[],spiele:[],teams:[]};
+let db=(()=>{const leer=()=>({spieler:[],spiele:[],teams:[]});let ls=null,lt=0;try{ls=localStorage.getItem(KEY);lt=+localStorage.getItem('einsatzstat_ts')||0;}catch(x){}
+  const rec=window.__IDBREC;let str=ls;if(rec&&rec.str&&(!ls||rec.ts>=lt))str=rec.str;
+  try{return JSON.parse(str||'null')||leer();}catch(x){return leer();}})();
 const KATEGORIEN=['Punktspiel','Pokalspiel','Testspiel'];
 const LKEY='einsatzstat_lastexport',CKEY='einsatzstat_chg';
-const hist=[];let lastStr=localStorage.getItem(KEY);
+const hist=[];let lastStr=null;
 const undoUpd=()=>{const u=document.getElementById('undo');if(u){u.hidden=!hist.length;u.title=hist.length+' Schritte zurück möglich';}};
-const save=()=>{const n=JSON.stringify(db);if(lastStr&&lastStr!==n){hist.push(lastStr);if(hist.length>20)hist.shift();}lastStr=n;localStorage.setItem(KEY,n);try{localStorage.setItem(CKEY,String((+localStorage.getItem(CKEY)||0)+1));}catch(x){}undoUpd();try{sichBanner();}catch(x){}};
+const TKEY='einsatzstat_ts';let speicherArt='…',speicherFehler=false;
+const IDB={open(){return this._o||(this._o=new Promise((res,rej)=>{try{const r=indexedDB.open('einsatzstat',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error('blockiert'));}catch(e){rej(e);}}));},
+  async get(k){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});},
+  async put(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('abgebrochen'));});}};
+// schreibt den Datenstand; Ergebnis: Promise (true = irgendwo sicher gespeichert)
+function persist(str){
+  const ts=Date.now();let ls=true;
+  try{localStorage.setItem(KEY,str);localStorage.setItem(TKEY,String(ts));}catch(e){ls=false;try{localStorage.removeItem(KEY);}catch(x){}}
+  return IDB.put('db',{ts,str}).then(()=>{speicherArt='IndexedDB';speicherFehler=false;return true;}).catch(e=>{
+    speicherArt=ls?'localStorage':'keiner';
+    if(!ls){if(!speicherFehler)alert('Achtung: Die Daten konnten nicht gespeichert werden ('+(e&&e.name||'Fehler')+'). Bitte sofort über „Daten exportieren“ sichern.');speicherFehler=true;return false;}
+    return true;});
+}
+const save=()=>{const n=JSON.stringify(db);if(lastStr&&lastStr!==n){hist.push(lastStr);if(hist.length>20)hist.shift();}lastStr=n;const p=persist(n);try{localStorage.setItem(CKEY,String((+localStorage.getItem(CKEY)||0)+1));}catch(x){}undoUpd();try{sichBanner();}catch(x){}return p;};
 function undo(){
   if(!hist.length)return;
   if(!confirm('Letzte Änderung rückgängig machen?'))return;
-  const p=hist.pop();db=JSON.parse(p);lastStr=p;localStorage.setItem(KEY,p);
+  const p=hist.pop();db=JSON.parse(p);lastStr=p;persist(p);
   if(openGame&&!db.spiele.some(g=>g.id===openGame)){openGame=null;editGame=false;}
   undoUpd();show(view);
 }
@@ -2534,8 +2562,19 @@ function renderDaten(){
   a.innerHTML=`<div class="card"><b>Sicherung</b><div class="m field">Exportiere regelmäßig eine Sicherung. Sie enthält Mannschaften, Kader, Geburtsdaten und alle Spiele.</div><button class="b field" id="ex">Daten exportieren</button></div>
   <div class="card"><b>Import</b><div class="m field">Achtung: Der Import ersetzt alle Daten auf diesem Gerät.</div><input class="field" type="file" id="im" accept=".json,application/json"></div>`;
   $('#ex').onclick=exportDaten;
+  {const kb=Math.round(JSON.stringify(db).length/1024);$('#im').insertAdjacentHTML('afterend',`<div class="m field">Datenmenge: ${kb>1024?(kb/1024).toFixed(1).replace('.',',')+' MB':kb+' KB'} · gespeichert in: ${speicherArt}</div>`);}
   {const {t,chg}=sichInfo();$('#ex').insertAdjacentHTML('afterend',`<div class="m field">${t?'Letzte Sicherung: '+new Date(t).toLocaleDateString('de-DE')+' · seitdem '+chg+' Änderungen':'Noch keine Sicherung exportiert.'}</div>`);}
-  $('#im').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.spieler)||!Array.isArray(d.spiele))throw 0;if(!confirm('Alle vorhandenen Daten werden ersetzt. Fortfahren?'))return;localStorage.setItem(KEY,JSON.stringify(d));alert('Import erfolgreich, die App lädt neu');location.reload();}catch(x){alert('Die Datei ist keine gültige Sicherung');}};r.readAsText(f);};
+  $('#im').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();
+    r.onerror=()=>alert('Die Datei konnte nicht gelesen werden.');
+    r.onload=async()=>{
+      let d;try{d=JSON.parse(r.result);}catch(x){return alert('Die Datei ist keine gültige JSON-Datei (unvollständig übertragen?). Größe gelesen: '+Math.round(String(r.result).length/1024)+' KB');}
+      if(!d||!Array.isArray(d.spieler)||!Array.isArray(d.spiele))return alert('Die Datei ist keine gültige Sicherung (Spieler oder Spiele fehlen).');
+      if(!confirm('Alle vorhandenen Daten werden ersetzt. Fortfahren?'))return;
+      const alt=db,altStr=lastStr;db=d;lastStr=null;
+      const ok=await persist(JSON.stringify(db));
+      if(!ok){db=alt;lastStr=altStr;return alert('Import fehlgeschlagen: Der Speicher des Geräts ist voll oder gesperrt. Die bisherigen Daten sind unverändert.');}
+      alert('Import erfolgreich, die App lädt neu');location.reload();};
+    r.readAsText(f);};
 }
 
 function show(v){
@@ -2562,7 +2601,7 @@ function kompakt(){
   const hh=document.querySelector('header').offsetHeight;document.documentElement.style.setProperty('--hh',hh+'px');
   const w=document.createElement('div');w.className='fwrap';
   const sum=document.createElement('button');sum.type='button';sum.className='fsum';
-  a.insertBefore(w,card);w.appendChild(sum);w.appendChild(card);
+  a.insertBefore(w,card);const row=document.createElement('div');row.className='frow';row.appendChild(sum);const pl=card.querySelector('#plus');if(pl)row.appendChild(pl);w.appendChild(row);w.appendChild(card);
   card.classList.add('fpanel');card.hidden=!fOpen;
   const upd=()=>{
     let parts;
@@ -2582,14 +2621,14 @@ function kompakt(){
 }
 let kSuch='';const kOffen=new Set();
 {const _k=renderKader;renderKader=function(){
-  _k.apply(this,arguments);
+  const fok=kaderFokus;_k.apply(this,arguments);
   const a=document.getElementById('app'),card=a.firstElementChild;if(!card||!card.querySelector('#add'))return;
   card.insertAdjacentHTML('beforeend','<div class="field"><input type="search" id="ksuch" placeholder="Suchen: Name oder Passnummer"></div>');
   const inp=document.getElementById('ksuch'),rows=[...a.querySelectorAll('.kr')];
   const filt=()=>{const q=normTxt(kSuch).split(/\s+/).filter(Boolean);let n=0;rows.forEach(r=>{const ok=q.every(w=>normTxt(r.querySelector('.kr-t').textContent).includes(w));r.style.display=ok?'':'none';if(ok)n++;});
     const m=card.querySelector('.m.field');if(m&&q.length)m.textContent=n+' von '+rows.length+' Spielern gefunden';};
   inp.value=kSuch;inp.oninput=()=>{kSuch=inp.value;filt();};
-  rows.forEach(r=>{if(kOffen.has(r.dataset.kr))r.querySelector('.kr-t').click();});
+  rows.forEach(r=>{if(kOffen.has(r.dataset.kr)&&r.dataset.kr!==fok)r.querySelector('.kr-t').click();});
   rows.forEach(r=>r.querySelector('.kr-t').addEventListener('click',()=>setTimeout(()=>{r.querySelector('.kr-e').hidden?kOffen.delete(r.dataset.kr):kOffen.add(r.dataset.kr);},0)));
   if(kSuch)filt();
 };}
@@ -2605,8 +2644,8 @@ new MutationObserver(()=>{if(obsPend)return;obsPend=true;requestAnimationFrame((
   document.querySelectorAll('#app details').forEach(d=>{const k=dKey(d);if(k&&k in dOpen&&d.open!==dOpen[k])d.open=dOpen[k];});
   const s=sigNow();if(s!==curSig){curSig=s;window.scrollTo(0,scrollPos[s]||0);}
 });}).observe(document.getElementById('app'),{childList:true,subtree:true});
-hist.length=0;lastStr=localStorage.getItem(KEY);
-show('spiele');
+hist.length=0;lastStr=JSON.stringify(db);speicherArt=window.__IDBREC?'IndexedDB':'wird geprüft';
+show('spiele');window.__READY=true;
 </script>
 </body>
 </html>
