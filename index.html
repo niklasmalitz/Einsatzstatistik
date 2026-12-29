@@ -222,12 +222,13 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .gsuch{width:100%;box-sizing:border-box;margin-top:6px;padding:9px 12px;border:1px solid #dbe3ea;border-radius:12px;font-size:14px;background:#fff}
 .hk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.hk>div{background:#f2f6fa;border-radius:12px;padding:10px}.hk b{font-size:13px}.hk .hr{display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-top:4px}.hk .hr span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hk .m{font-size:11px}
 .frow{display:flex;gap:8px;align-items:stretch}.frow .fsum{flex:1;min-width:0}.frow #plus{flex:0 0 auto;width:46px;padding:0;font-size:22px;margin:0;border-radius:12px}
+.refz td{background:#eef3f8;border-top:2px solid #cfd9e3}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.5 · 30.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.6 · 30.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2190,6 +2191,53 @@ function segBalken(teile){
 }
 
 // --- Spielerprofil: Seite ---
+// ---------- Mannschaftsbilanz mit Spieler auf dem Feld / auf der Bank ----------
+function feldBilanz(spiele){
+  const R={},T={n:0,nG:0,p:0,t:0,g:0};
+  spiele.forEach(g=>{
+    normalizeGame(g);
+    const a=ausgang(g),pk=a==='win'?3:a==='draw'?1:0,voll=g.tore.length===(+g.toreEigen||0)+(+g.toreGegner||0),dauer=+g.dauer||90;
+    const te=g.tore.filter(t=>t.seite!=='gegner'),tg=g.tore.filter(t=>t.seite==='gegner');
+    T.n++;T.p+=pk;if(voll){T.nG++;T.t+=te.length;T.g+=tg.length;}
+    new Set([...g.startelf,...g.ersatzbank].map(p=>p.spieler)).forEach(id=>{
+      if(!kaderSpieler(id))return;
+      const o=R[id]||(R[id]={id,n:0,nE:0,nB:0,p:0,pE:0,pB:0,nG:0,tF:0,tB:0,gF:0,gB:0,mF:0});
+      const st=g.startelf.some(p=>p.spieler===id),rein=g.wechsel.find(w=>w.rein===id);
+      const von=st?0:(rein?+rein.minute:null);
+      let bis=Infinity;if(von!==null){const raus=g.wechsel.find(w=>w.raus===id&&+w.minute>von);if(raus)bis=+raus.minute;}
+      const eingesetzt=von!==null;
+      o.n++;o.p+=pk;if(eingesetzt){o.nE++;o.pE+=pk;}else{o.nB++;o.pB+=pk;}
+      if(voll){o.nG++;const auf=t=>eingesetzt&&(+t.minute)>=von&&(+t.minute)<bis;
+        te.forEach(t=>auf(t)?o.tF++:o.tB++);tg.forEach(t=>auf(t)?o.gF++:o.gB++);
+        if(eingesetzt)o.mF+=Math.max(0,Math.min(bis,dauer)-von);}
+    });
+  });
+  return {R,T};
+}
+function feldHtml(spiele){
+  const {R,T}=feldBilanz(spiele),z=Object.values(R).map(o=>({...o,name:name(o.id)}));
+  if(!z.length)return '';
+  const d=(a,b)=>b?a/b:-1,f=v=>v<0?'–':dez(v,2);
+  z.forEach(o=>{o.pk=d(o.p,o.n);o.pkE=d(o.pE,o.nE);o.pkB=d(o.pB,o.nB);o.tfv=d(o.tF,o.nG);o.tbv=d(o.tB,o.nG);o.gfv=d(o.gF,o.nG);o.gbv=d(o.gB,o.nG);});
+  const cur=srSort.c,dir=cur[1]?-1:1;
+  z.sort((x,y)=>(cur[0]==='name'?x.name.localeCompare(y.name):(y[cur[0]]-x[cur[0]]))*dir||x.name.localeCompare(y.name));
+  const ref=`<tr class="refz"><td><b>Mannschaft Ø</b></td><td>${T.n}</td><td colspan="3">${f(d(T.p,T.n))}</td><td colspan="2">${f(d(T.t,T.nG))}</td><td colspan="2">${f(d(T.g,T.nG))}</td></tr>`;
+  return `<div class="card" style="overflow-x:auto"><b>Mannschaft mit und ohne Spieler</b><div class="m">Pro Spiel im Kader (Startelf oder Bank). „Feld“ = Tore, die fielen, während er auf dem Platz stand. „Bank“ = Tore, die fielen, während er nicht auf dem Platz stand (auf der Bank oder schon ausgewechselt). Feld + Bank ergibt den Schnitt der Mannschaft in seinen Kader-Spielen. Tore nur aus Spielen mit vollständig erfassten Toren.</div>
+  <table><tr>${srTh('c',[['name','Spieler'],['n','Kader'],['pk','Pkt/Sp'],['pkE','Pkt mit Einsatz'],['pkB','Pkt nur Bank'],['tfv','Tore Feld'],['tbv','Tore Bank'],['gfv','Gegent. Feld'],['gbv','Gegent. Bank']],srSort.c)}</tr>
+  ${z.map(o=>`<tr><td>${pn(o.id,o.name)}</td><td>${o.n}</td><td><b>${f(o.pk)}</b></td><td>${f(o.pkE)}</td><td>${f(o.pkB)}</td><td>${f(o.tfv)}</td><td>${f(o.tbv)}</td><td>${f(o.gfv)}</td><td>${f(o.gbv)}</td></tr>`).join('')}${ref}</table></div>`;
+}
+function feldProfil(id,spiele){
+  const {R}=feldBilanz(spiele),o=R[id];if(!o)return '';
+  const f=(a,b)=>b?dez(a/b,2):'–',p90=(a,m)=>m?dez(a/m*90,2):'–';
+  return `<div class="card"><b>Mannschaft mit und ohne ihn</b><div class="m">Pro Spiel in seinem Kader (${o.n} Spiele, davon ${o.nE} mit Einsatz, ${o.nB} nur Bank).</div>
+  <table><tr><th></th><th>Auf dem Feld</th><th>Bank</th></tr>
+  <tr><td>Punkte pro Spiel</td><td><b>${f(o.pE,o.nE)}</b></td><td>${f(o.pB,o.nB)}</td></tr>
+  <tr><td>Tore pro Spiel</td><td><b>${f(o.tF,o.nG)}</b></td><td>${f(o.tB,o.nG)}</td></tr>
+  <tr><td>Gegentore pro Spiel</td><td><b>${f(o.gF,o.nG)}</b></td><td>${f(o.gB,o.nG)}</td></tr>
+  <tr><td>Tore pro 90 Min.</td><td>${p90(o.tF,o.mF)}</td><td></td></tr>
+  <tr><td>Gegentore pro 90 Min.</td><td>${p90(o.gF,o.mF)}</td><td></td></tr></table>
+  <div class="m" style="margin-top:6px">Punkte: Spiele mit Einsatz gegen Spiele nur auf der Bank. Tore und Gegentore pro Spiel verteilen sich auf die Zeit mit und ohne ihn, zusammen ergeben sie den Mannschaftsschnitt dieser Spiele. Pro 90 Min. gilt nur für seine Zeit auf dem Feld.</div></div>`;
+}
 // ---------- Häufigste Mitspieler, Gegenspieler, Schiedsrichter, Gegner ----------
 function haeufigHtml(id,spiele){
   const ein=spiele.filter(g=>einsatz(g,id));if(!ein.length)return '';
@@ -2266,6 +2314,7 @@ function profilHtml(id,spiele){
     ${kpi('Scorerpunkte',P.tore+P.vorlagen)}${kpi('Tore pro 90 Min',P.netto?dez(P.tore/P.netto*90,2):'–')}
     ${kpi('Karten',`<span class="kt gelb"></span>${P.gelb} <span class="kt gelb-rot"></span>${P.gr} <span class="kt rot"></span>${P.rot}`)}${kpi('Längste Startelf-Serie',P.serie,' Spiele')}
   </div><div class="m" style="margin-top:6px">Aktuelle Serie in der Startelf: ${P.serieAktuell}. Alle Werte beziehen sich auf die gewählten Filter. „Von“ zählt die Spiele, in denen er im Spieltagskader stand (Startelf oder Bank). Die Serie zählt alle Spiele seiner Mannschaft(en). Scorerpunkte = Tore + Vorlagen.</div></div>`;
+  h+=feldProfil(id,spiele);
   h+=haeufigHtml(id,spiele);
   h+=radarHtml(id,spiele);
   h+=`<div class="card"><b>Einsatzquote</b><div class="m" style="margin-bottom:8px">Anteil an den ${P.spiele} Spielen, in denen er im Kader stand</div>${segBalken([
@@ -2386,7 +2435,7 @@ function kartenBalken(z,max){
 }
 const kartenLegende=`<div class="m" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px"><span><span class="kt gelb"></span> Gelb</span><span><span class="kt gelb-rot"></span> Gelb-Rot</span><span><span class="kt rot"></span> Rot</span></div>`;
 const okN=n=>{n=String(n||'').trim();return /^[-–—.\s]*$|^(keine?|k\.?\s?a\.?|n\/a|unbekannt)$/i.test(n)?'':n;};
-let srSort={a:['sp',false],b:['tot',false]};
+let srSort={a:['sp',false],b:['tot',false],c:['n',false]};
 const srTh=(t,cols,cur)=>cols.map(([k,l])=>`<th class="sth ${cur[0]===k?'on':''}" data-srs="${t}:${k}">${l}${cur[0]===k?(cur[1]?' ▲':' ▼'):''}</th>`).join('');
 const srCmp=(cur)=>(x,y)=>{const k=cur[0],d=cur[1]?-1:1;return (k==='name'?x.name.localeCompare(y.name):(y[k]-x[k]))*d||x.name.localeCompare(y.name);};
 let zOrt='heim';
@@ -2570,6 +2619,7 @@ function renderStats(){
       ${liste.map(s=>`<tr><td><a class="plink" data-prof="${s.id}">${esc(name(s.id))}</a></td><td>${s.einsaetze}</td><td>${s.startelf}</td><td>${s.ein}</td><td>${s.aus}</td><td>${s.minuten}</td><td>${s.netto}</td><td>${s.tore}</td><td>${s.vorlagen}</td><td>${s.gelb}</td><td>${s.gelbrot}</td><td>${s.rot}</td><td>${s.s}</td><td>${s.u}</td><td>${s.n}</td><td>${dez(s.pps,2)}</td></tr>`).join('')||'<tr><td colspan="12" class="m">Noch keine Daten</td></tr>'}</table></div>`;
       if(MT_[sortierung])chartM=sortierung;
       const MT={einsaetze:'Einsätze',startelf:'Einsätze in der Startelf',minuten:'Spielminuten (brutto)',netto:'Spielminuten (netto)',tore:'Tore',vorlagen:'Vorlagen',scorer:'Scorerpunkte (Tore + Vorlagen)',karten:'Karten',siege:'Siege bei Einsätzen',punkte:'Punkte bei Einsätzen (Sieg 3, Unentschieden 1)',pps:'Punkte pro Spiel (bei Einsätzen)'};
+      B.insertAdjacentHTML('beforeend',feldHtml(spiele));
       $('#so').closest('.card').insertAdjacentHTML('afterend',spielerBalken(spiele,chartM,MT[chartM]));
       $('#so').value=chartM;$('#so').onchange=e=>{sortierung=e.target.value;sortAsc=false;inhalt();};
       B.querySelectorAll('[data-sort]').forEach(th=>th.onclick=()=>{const k=th.dataset.sort;if(sortierung===k)sortAsc=!sortAsc;else{sortierung=k;sortAsc=false;}inhalt();});
