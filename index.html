@@ -227,7 +227,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.4 · 30.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.5 · 30.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2389,6 +2389,41 @@ const okN=n=>{n=String(n||'').trim();return /^[-–—.\s]*$|^(keine?|k\.?\s?a\.
 let srSort={a:['sp',false],b:['tot',false]};
 const srTh=(t,cols,cur)=>cols.map(([k,l])=>`<th class="sth ${cur[0]===k?'on':''}" data-srs="${t}:${k}">${l}${cur[0]===k?(cur[1]?' ▲':' ▼'):''}</th>`).join('');
 const srCmp=(cur)=>(x,y)=>{const k=cur[0],d=cur[1]?-1:1;return (k==='name'?x.name.localeCompare(y.name):(y[k]-x[k]))*d||x.name.localeCompare(y.name);};
+let zOrt='heim';
+function zuschauerHtml(spiele){
+  const mitZ=g=>String(g.zuschauer).trim()!==''&&+g.zuschauer>=0&&!isNaN(+g.zuschauer);
+  const alle=spiele.filter(mitZ),L=alle.filter(g=>zOrt==='alle'||g.ort===(zOrt==='heim'?'heim':'auswaerts')||(zOrt==='ausw'&&g.ort!=='heim'));
+  const sel=`<div class="card"><b>Zuschauer</b><div class="field"><select id="zort" style="max-width:240px"><option value="heim" ${zOrt==='heim'?'selected':''}>Nur Heimspiele</option><option value="ausw" ${zOrt==='ausw'?'selected':''}>Nur Auswärtsspiele</option><option value="alle" ${zOrt==='alle'?'selected':''}>Alle Spiele</option></select></div><div class="m">${L.length} von ${spiele.length} Spielen mit Zuschauerzahl in dieser Auswahl.</div></div>`;
+  if(!L.length)return sel+`<div class="card m">Noch keine Zuschauerzahlen erfasst. Du kannst sie im Spiel unter „Bearbeiten“ eintragen, sie kommen auch aus dem Pressebericht.</div>`;
+  const Z=g=>+g.zuschauer,sum=L.reduce((a,g)=>a+Z(g),0),avg=sum/L.length;
+  const mx=L.reduce((a,g)=>Z(g)>Z(a)?g:a),mi=L.reduce((a,g)=>Z(g)<Z(a)?g:a);
+  const med=(()=>{const v=L.map(Z).sort((a,b)=>a-b),m=v.length>>1;return v.length%2?v[m]:(v[m-1]+v[m])/2;})();
+  const kpi=(l,v,sub)=>`<div><span class="m">${l}</span><div style="font-size:22px;font-weight:700">${v}</div>${sub?`<div class="m">${sub}</div>`:''}</div>`;
+  let h=sel+`<div class="card"><div class="hk">${kpi('Ø pro Spiel',dez(avg,0))}${kpi('Median',dez(med,0))}${kpi('Gesamt',dez(sum,0),L.length+' Spiele')}${kpi('Höchster Wert',Z(mx),esc(paarung(mx))+' · '+dDE(mx.datum))}${kpi('Niedrigster Wert',Z(mi),esc(paarung(mi))+' · '+dDE(mi.datum))}</div></div>`;
+  // Verlauf
+  const rows=L.slice().sort((a,b)=>(a.datum+a.zeit).localeCompare(b.datum+b.zeit)),n=rows.length,step=Math.max(16,Math.min(36,320/n)),W=Math.max(330,n*step+46),H=200,Lm=40,T=14,B=30,ph=H-T-B,bw=Math.min(24,step-4),top=Math.max(10,Math.ceil(Z(mx)/10)*10);
+  const y=v=>T+ph-(v/top)*ph,col=g=>({win:'#4aa564',draw:'#1769aa',loss:'#d9605a'})[ausgang(g)];
+  let svg=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Zuschauer pro Spiel">`;
+  [0,Math.round(top/2),top].forEach(v=>{svg+=`<line x1="${Lm}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9ee"/><text x="${Lm-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#666">${v}</text>`;});
+  rows.forEach((g,i)=>{const x=Lm+8+i*step,v=Z(g);svg+=`<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(1,ph-(y(v)-T))}" rx="3" fill="${col(g)}" data-gg="${g.id}" style="cursor:pointer" ${tipAttr(paarung(g),[[v,'Zuschauer'],[dDE(g.datum),'Datum'],[ergAnz(g),'Ergebnis']])}/>`;
+    if(n<=18||i%Math.ceil(n/12)===0)svg+=`<text x="${x+bw/2}" y="${H-10}" text-anchor="middle" font-size="10" fill="#666">${dDE(g.datum).slice(0,5)}</text>`;});
+  svg+=`<line x1="${Lm}" x2="${W-6}" y1="${y(avg)}" y2="${y(avg)}" stroke="#444" stroke-dasharray="5 4"/><text x="${W-8}" y="${y(avg)-4}" text-anchor="end" font-size="10" fill="#444">Ø ${dez(avg,0)}</text></svg>`;
+  h+=`<div class="card"><b>Verlauf</b><div class="m">Zuschauer pro Spiel, ältestes links. Farbe = Ergebnis (grün Sieg, blau Unentschieden, rot Niederlage). Tippe auf einen Balken für das Spiel.</div><div style="overflow-x:auto">${svg}</div></div>`;
+  // Ø-Balken nach Gruppen
+  const grp=(titel,keyF,labF,ord,min=1)=>{const m={};L.forEach(g=>{const k=keyF(g);if(k===undefined||k==='')return;const o=m[k]||(m[k]={k,name:labF(k,g),sum:0,n:0});o.sum+=Z(g);o.n++;});
+    let r=Object.values(m).filter(o=>o.n>=min).map(o=>({name:o.name,k:o.k,tot:o.sum/o.n,n:o.n,tip:[[dez(o.sum/o.n,0),'Ø Zuschauer'],[o.n,'Spiele']]}));
+    r=ord?r.sort(ord):r.sort((a,b)=>b.tot-a.tot||b.n-a.n);if(r.length<2)return '';
+    return `<div class="card"><b>${titel}</b>${teamBalken(r.slice(0,12),'z',[],x=>dez(x,0))}</div>`;};
+  h+=grp('Ø nach Gegner',g=>normTxt(g.gegner),(k,g)=>g.gegner);
+  h+=grp('Ø nach Saison',g=>spielSaison(g),k=>k,(a,b)=>String(b.k).localeCompare(String(a.k)));
+  h+=grp('Ø nach Mannschaft',g=>g.team,k=>teamName(k),(a,b)=>teamOrd(a.k,b.k));
+  h+=grp('Ø nach Spielart',g=>g.kategorie,k=>k);
+  h+=grp('Ø nach Ergebnis',g=>ausgang(g),k=>({win:'Siege',draw:'Unentschieden',loss:'Niederlagen'})[k],(a,b)=>['win','draw','loss'].indexOf(a.k)-['win','draw','loss'].indexOf(b.k));
+  h+=grp('Ø nach Wochentag',g=>new Date(g.datum+'T12:00:00').getDay(),k=>['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][k],(a,b)=>((a.k+6)%7)-((b.k+6)%7));
+  // Top 5
+  h+=`<div class="card"><b>Die 5 bestbesuchten Spiele</b>${L.slice().sort((a,b)=>Z(b)-Z(a)).slice(0,5).map(g=>`<div class="kg ${ausgang(g)}" data-gg="${g.id}"><div class="kg1"><span>${dDE(g.datum)} · ${esc(paarung(g))}</span><b>${Z(g)}</b></div><div class="m">${esc(g.kategorie)} · ${ergAnz(g)}</div></div>`).join('')}</div>`;
+  return h;
+}
 function srHtml(spiele){
   const m={};
   spiele.forEach(g=>{normalizeGame(g);const n=okN(g.schiedsrichter);if(!n)return;
@@ -2509,7 +2544,7 @@ function renderStats(){
     ft:{alle:'Alle Mannschaften',opts:()=>db.teams.map(t=>[t.id,t.name]),get:()=>fTeam,set:v=>fTeam=v},
     ta:{alle:'Alle Torarten',opts:()=>[...new Set(['Tor','Strafstoß','Freistoß','Eigentor',...db.spiele.flatMap(g=>(g.tore||[]).map(t=>t.art||'Tor'))])].map(x=>[x,x]),get:()=>fTorart,set:v=>fTorart=v}
   };
-  const TABS=[['spieler','Spieler'],['tore','Tore'],['karten','Karten'],['bilanz','Bilanz'],['gegner','Gegner'],['sr','SR']];
+  const TABS=[['spieler','Spieler'],['tore','Tore'],['karten','Karten'],['bilanz','Bilanz'],['gegner','Gegner'],['zu','Zuschauer'],['sr','SR']];
   a.innerHTML=`<div class="card"><div class="row">${['fs','fk','ft'].map(k=>`<span class="ms-w" id="w_${k}" style="flex:1;min-width:0;display:flex"></span>`).join('')}</div>
     <div class="m field" id="scount"></div></div>
     <div class="tabs2">${TABS.map(([k,l])=>`<button data-tab="${k}" class="${stTab===k?'on':''}">${l}</button>`).join('')}</div><div id="stbody"></div>`;
@@ -2541,9 +2576,11 @@ function renderStats(){
     }
     else if(stTab==='tore'){B.innerHTML=torHtml(spiele).h;filter('ta');}
     else if(stTab==='karten')B.innerHTML=kartenHtml(spiele);
+    else if(stTab==='zu')B.innerHTML=zuschauerHtml(spiele);
     else if(stTab==='sr')B.innerHTML=srHtml(spiele);
     else if(stTab==='bilanz')B.innerHTML=bilanzHtml(spiele);
     else if(stTab==='gegner')B.innerHTML=gegnerHtml(spiele);
+    const zo=B.querySelector('#zort');if(zo)zo.onchange=()=>{zOrt=zo.value;inhalt();};
     B.querySelectorAll('[data-srs]').forEach(th=>th.onclick=()=>{const [t,k]=th.dataset.srs.split(':'),c=srSort[t];if(c[0]===k)c[1]=!c[1];else srSort[t]=[k,k==='name'];inhalt();});
     B.querySelectorAll('[data-kz]').forEach(l=>l.onclick=()=>{const r=B.querySelector('#kz'+l.dataset.kz);r.hidden=!r.hidden;});
     B.querySelectorAll('[data-farbe]').forEach(c=>c.onchange=()=>{stFarbe[c.dataset.farbe]=c.value;inhalt();});
