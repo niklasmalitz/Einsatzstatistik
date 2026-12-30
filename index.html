@@ -232,7 +232,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v3.9 · 30.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.0 · 30.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2304,7 +2304,7 @@ function profilHtml(id,spiele){
   const rowsAll=P.rows.slice().reverse(), mitE=rowsAll.filter(r=>r.e);
   {const w=mitE.filter(r=>ausgang(r.g)==='win').length,u=mitE.filter(r=>ausgang(r.g)==='draw').length,n=mitE.length-w-u;
    if(mitE.length)h+=`<div class="card"><b>Bilanz bei seinen Einsätzen</b><div class="m">Ergebnisse der Spiele, in denen er eingesetzt wurde</div>${segBalken([{name:'Siege',v:w,c:C_START},{name:'Unentschieden',v:u,c:C_NEU,tc:C_TX},{name:'Niederlagen',v:n,c:C_EIN,tc:C_TX}])}<div class="m" style="margin-top:6px"><b>${dez((w*3+u)/mitE.length,2)}</b> Punkte pro Spiel (${w*3+u} Punkte aus ${mitE.length} Spielen)</div></div>`;}
-  const chips=e=>{const c=[];if(e.start)c.push('<span class="ev">▶ Startelf</span>');else c.push(`<span class="ev">↑ ${mn(e.ein)}</span>`);if(e.aus!=null)c.push(`<span class="ev">↓ ${mn(e.aus)}</span>`);e.tore.forEach(t=>c.push(`<span class="ev">⚽ ${mn(t.minute)}</span>`));e.karten.forEach(k=>c.push(`<span class="ev">${/gelb-rot/i.test(k.art||k.typ||'')?'🟨🟥':/rot/i.test(k.art||k.typ||'')?'🟥':'🟨'} ${mn(k.minute)}</span>`));return c.join(' ')+` <span class="m">· ${e.netto} / ${e.brutto} Min.</span>`;};
+  const chips=e=>{const c=[(e.start?'Startelf':'↑ '+mn(e.ein))+` ${e.netto}/${e.brutto}`];if(e.aus!=null)c.push('↓ '+mn(e.aus));e.tore.forEach(t=>c.push('⚽ '+mn(t.minute)));e.vorlagen.forEach(t=>c.push('🅰 '+mn(t.minute)));e.karten.forEach(k=>c.push((/gelb-rot/i.test(k.art||'')?'🟨🟥':/rot/i.test(k.art||'')?'🟥':'🟨')+' '+mn(k.minute)));return `<span class="m">${c.join(' · ')}</span>`;};
   if(mitE.length)h+=liste('Spiele gespielt',`${mitE.length} ${mitE.length===1?'Spiel':'Spiele'} mit Einsatz`,mitE.map(({g,e})=>zeile(g,e,chips(e))));
   h+=liste('Spiele im Kader',`${P.rows.length} ${P.rows.length===1?'Spiel':'Spiele'}`,rowsAll.map(({g,e})=>zeile(g,e,`<span class="m">${e?(e.start?'Startelf':'eingewechselt '+mn(e.ein)):'Bank, nicht eingesetzt'}${e?` · ${e.netto} / ${e.brutto} Min.`:''}</span>`)));
   const fern=P.alle.filter(r=>!r.e&&!r.bank).slice().reverse();
