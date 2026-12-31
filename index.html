@@ -234,7 +234,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.4 · 31.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.5 · 31.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2212,7 +2212,7 @@ function haeufigHtml(id,spiele){
     const add=(m,key,nm)=>{const o=m[key]||(m[key]={name:nm,n:0,s:0,u:0,l:0});o.n++;if(a==='win')o.s++;else if(a==='draw')o.u++;else o.l++;};
     const r=okN(g.schiedsrichter);if(r)add(sr,normTxt(r),r);
     if(g.gegner){add(tm,normTxt(g.gegner),g.gegner);const o=tm[normTxt(g.gegner)],e=einsatz(g,id),von=e.start?0:e.ein;
-      o.tf=(o.tf||0)+e.tore.length;g.tore.forEach(t=>{if(t.seite!=='gegner'||!(+t.minute>=von&&(e.aus==null||+t.minute<e.aus)))return;
+      o.tf=(o.tf||0)+e.tore.length;g.tore.forEach(t=>{if(t.seite!=='gegner')return;
         const nm=t.nach!==undefined?`${t.nach}, ${t.vor}`:(t.spielerName||'');if(!nm.trim()||/^[-–?]+$/.test(nm.trim()))return;
         const k=normTxt(nm),q=tsch[k]||(tsch[k]={name:nm,n:0,team:g.gegner});q.n++;});}
   });
