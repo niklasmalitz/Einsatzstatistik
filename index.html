@@ -234,7 +234,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.3 · 31.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.4 · 31.12.2026</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2202,7 +2202,7 @@ function segBalken(teile){
 // ---------- Häufigste Mitspieler, Gegenspieler, Schiedsrichter, Gegner ----------
 function haeufigHtml(id,spiele){
   const ein=spiele.filter(g=>einsatz(g,id));if(!ein.length)return '';
-  const mit={},geg={},sr={},tm={};
+  const mit={},geg={},sr={},tm={},tsch={};
   const top=(m,n=3)=>Object.values(m).sort((a,b)=>b.n-a.n||(b.p||0)-(a.p||0)||String(a.name).localeCompare(b.name)).slice(0,n);
   ein.forEach(g=>{
     normalizeGame(g);const a=ausgang(g);
@@ -2212,7 +2212,9 @@ function haeufigHtml(id,spiele){
     const add=(m,key,nm)=>{const o=m[key]||(m[key]={name:nm,n:0,s:0,u:0,l:0});o.n++;if(a==='win')o.s++;else if(a==='draw')o.u++;else o.l++;};
     const r=okN(g.schiedsrichter);if(r)add(sr,normTxt(r),r);
     if(g.gegner){add(tm,normTxt(g.gegner),g.gegner);const o=tm[normTxt(g.gegner)],e=einsatz(g,id),von=e.start?0:e.ein;
-      o.tf=(o.tf||0)+e.tore.length;o.gt=(o.gt||0)+g.tore.filter(t=>t.seite==='gegner'&&+t.minute>=von&&(e.aus==null||+t.minute<e.aus)).length;}
+      o.tf=(o.tf||0)+e.tore.length;g.tore.forEach(t=>{if(t.seite!=='gegner'||!(+t.minute>=von&&(e.aus==null||+t.minute<e.aus)))return;
+        const nm=t.nach!==undefined?`${t.nach}, ${t.vor}`:(t.spielerName||'');if(!nm.trim()||/^[-–?]+$/.test(nm.trim()))return;
+        const k=normTxt(nm),q=tsch[k]||(tsch[k]={name:nm,n:0,team:g.gegner});q.n++;});}
   });
   const kachel=(t,l,fn)=>`<div><b>${t}</b>${l.length?l.map((o,i)=>`<div class="hr"><span>${i+1}. ${fn(o)}</span><span><b>${o.n}×</b></span></div>`).join(''):'<div class="m">keine Daten</div>'}</div>`;
   const kachelK=(t,k,suf)=>{const l=Object.values(tm).filter(o=>o[k]>0).sort((a,b)=>b[k]-a[k]||b.n-a.n||a.name.localeCompare(b.name)).slice(0,3);
@@ -2226,18 +2228,8 @@ function haeufigHtml(id,spiele){
     ${kachelK('🏆 Meiste Siege gegen','s','×')}
     ${kachelK('💔 Meiste Niederlagen gegen','l','×')}
     ${kachelK('⚽ Meiste Tore von ihm gegen','tf','')}
-    ${kachelK('🥅 Meiste Gegentore gegen (während er auf dem Platz stand)','gt','')}
+    ${kachel('🥅 Gegnerische Torschützen gegen ihn',top(tsch),o=>esc(o.name)+` <span class="m">(${esc(o.team)})</span>`)}
   </div></div>`;
-}
-function ergGegnerHtml(id,spiele){
-  const ein=spiele.filter(g=>g.gegner&&einsatz(g,id));if(!ein.length)return '';
-  const m={};
-  ein.forEach(g=>{const a=ausgang(g),k=normTxt(g.gegner),o=m[k]||(m[k]={name:g.gegner,n:0,s:0,u:0,l:0});o.n++;if(a==='win')o.s++;else if(a==='draw')o.u++;else o.l++;});
-  const L=Object.values(m).map(o=>({...o,p:(o.s*3+o.u)/o.n}));
-  const best=L.slice().sort((a,b)=>b.p-a.p||b.n-a.n||a.name.localeCompare(b.name)).slice(0,3);
-  const bad=L.slice().sort((a,b)=>a.p-b.p||b.n-a.n||a.name.localeCompare(b.name)).slice(0,3);
-  const kachel=(t,l)=>`<div><b>${t}</b>${l.map((o,i)=>`<div class="hr"><span>${i+1}. ${esc(o.name)} <span class="m">(${o.s}-${o.u}-${o.l})</span></span><span><b>${dez(o.p,2)}</b></span></div>`).join('')}</div>`;
-  return `<div class="card"><b>Ergebnisse gegen Gegner</b><div class="m">Punkteschnitt der Mannschaft in seinen Einsätzen (bei Gleichstand zählen mehr Spiele). Klammer = S-U-N.</div><div class="hk">${kachel('👍 Beste Ergebnisse',best)}${kachel('👎 Schlechteste Ergebnisse',bad)}</div></div>`;
 }
 // ---------- Netzdiagramm ----------
 let stVergl='';
@@ -2294,7 +2286,6 @@ function profilHtml(id,spiele){
     ${kpi('Karten',`<span class="kt gelb"></span>${P.gelb} <span class="kt gelb-rot"></span>${P.gr} <span class="kt rot"></span>${P.rot}`)}${kpi('Längste Startelf-Serie',P.serie,' Spiele')}
   </div><div class="m" style="margin-top:6px">Aktuelle Serie in der Startelf: ${P.serieAktuell}. Alle Werte beziehen sich auf die gewählten Filter. „Von“ zählt die Spiele, in denen er im Spieltagskader stand (Startelf oder Bank). Die Serie zählt alle Spiele seiner Mannschaft(en). Scorerpunkte = Tore + Vorlagen.</div></div>`;
   h+=haeufigHtml(id,spiele);
-  h+=ergGegnerHtml(id,spiele);
   h+=radarHtml(id,spiele);
   h+=`<div class="card"><b>Einsatzquote</b><div class="m" style="margin-bottom:8px">Anteil an den ${P.spiele} Spielen, in denen er im Kader stand</div>${segBalken([
     {name:'Startelf',v:P.start,c:C_START},{name:'Eingewechselt',v:P.einw,c:C_EIN,tc:C_TX},{name:'Nicht eingesetzt (Bank)',v:P.bankOhne,c:C_NEU,tc:C_TX}])}</div>`;
