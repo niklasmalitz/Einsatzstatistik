@@ -234,7 +234,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.5 · 31.12.2026</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.6 · 01.01.2027</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2220,7 +2220,7 @@ function haeufigHtml(id,spiele){
   const kachelK=(t,k,suf)=>{const l=Object.values(tm).filter(o=>o[k]>0).sort((a,b)=>b[k]-a[k]||b.n-a.n||a.name.localeCompare(b.name)).slice(0,3);
     return `<div><b>${t}</b>${l.length?l.map((o,i)=>`<div class="hr"><span>${i+1}. ${esc(o.name)} <span class="m">(${o.n} Sp.)</span></span><span><b>${o[k]}${suf}</b></span></div>`).join(''):'<div class="m">keine Daten</div>'}</div>`;};
   const bil=o=>o.s!==undefined?` <span class="m">(${o.s}-${o.u}-${o.l})</span>`:'';
-  return `<div class="card"><b>Häufigste Begegnungen</b><div class="m">Top 3 in seinen ${ein.length} Einsätzen. Klammer = Siege-Unentschieden-Niederlagen der Mannschaft.</div><div class="hk">
+  return `<details class="card"><summary><b>Häufigste Begegnungen</b> <span class="m">Top 3 in ${ein.length} Einsätzen</span></summary><div class="m">Klammer = Siege-Unentschieden-Niederlagen der Mannschaft.</div><div class="hk">
     ${kachel('🤝 Mitspieler',top(mit),o=>pn(o.id,o.name))}
     ${kachel('⚔ Gegenspieler',top(geg),o=>esc(o.name))}
     ${kachel('🟨 Schiedsrichter',top(sr),o=>esc(o.name)+bil(o))}
@@ -2229,7 +2229,7 @@ function haeufigHtml(id,spiele){
     ${kachelK('💔 Meiste Niederlagen gegen','l','×')}
     ${kachelK('⚽ Meiste Tore von ihm gegen','tf','')}
     ${kachel('🥅 Gegnerische Torschützen gegen ihn',top(tsch),o=>esc(o.name)+` <span class="m">(${esc(o.team)})</span>`)}
-  </div></div>`;
+  </div></details>`;
 }
 // ---------- Netzdiagramm ----------
 let stVergl='';
