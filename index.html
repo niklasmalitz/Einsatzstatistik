@@ -230,12 +230,17 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .kr-bs{display:block;white-space:normal;font-size:11.5px;color:var(--m);font-weight:400;line-height:1.3;margin-top:1px}
 .bor{padding:8px 0;border-top:1px solid var(--line,#dde5ef)}
 .hmore>summary{cursor:pointer;margin-top:2px}
+
+.chips{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;overflow-x:auto;white-space:nowrap;margin:6px 0;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;border:1px solid var(--line,#c9d6e6);background:#fff;color:inherit;border-radius:16px;padding:4px 11px;font-size:13px}
+.chip.on{background:#257de0;border-color:#257de0;color:#fff}
+.leg .hint{margin-left:auto;opacity:.7}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.7 · 01.01.2027</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.8 · 02.01.2027</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2233,42 +2238,6 @@ function haeufigHtml(id,spiele){
     ${kachel('🥅 Gegnerische Torschützen gegen ihn',top(tsch,25),o=>esc(o.name)+` <span class="m">(${esc(o.team)})</span>`)}
   </div></details>`;
 }
-// ---------- Netzdiagramm ----------
-let stVergl='';
-const RADAR=[['Einsatzquote','einsatz',v=>Math.round(v*100)+' %'],['Startelf-Quote','start',v=>Math.round(v*100)+' %'],['Eingewechselt','einw',v=>Math.round(v*100)+' %'],['Ausgewechselt','aus',v=>Math.round(v*100)+' %'],['Spielzeit / Spiel','zeit',v=>dez(v,0)+' Min'],['Tore / Spiel','tore',v=>dez(v,2)],['Vorlagen / Spiel','vor',v=>dez(v,2)],['Gelbe / Spiel','gelb',v=>dez(v,2)]];
-function radarWerte(id,spiele){
-  const P=profilDaten(id,spiele);if(!P.n)return null;
-  const ein=P.rows.filter(r=>r.e),aus=ein.filter(r=>r.g.wechsel.some(w=>w.raus===id)).length;
-  return {n:P.n,einsatz:P.teamSpiele?P.n/P.teamSpiele:0,start:P.start/P.n,einw:P.einw/P.n,aus:aus/P.n,zeit:P.netto/P.n,tore:P.tore/P.n,vor:P.vorlagen/P.n,gelb:P.gelb/P.n};
-}
-function radarHtml(id,spiele){
-  const ids=db.spieler.filter(sp=>spiele.some(g=>einsatz(g,sp.id))).map(sp=>sp.id);
-  const W={};ids.forEach(i=>{W[i]=radarWerte(i,spiele);});
-  if(!W[id])return '';
-  let pool=ids.filter(i=>W[i]&&W[i].n>=3);if(pool.length<3)pool=ids.filter(i=>W[i]);
-  const mx={},av={};
-  RADAR.forEach(([,k])=>{mx[k]=Math.max(1e-9,...pool.map(i=>W[i][k]));av[k]=pool.reduce((a,i)=>a+W[i][k],0)/pool.length;});
-  const vg=stVergl&&W[stVergl]&&stVergl!==id?stVergl:'';
-  const N=RADAR.length,cx=170,cy=150,R=100,ang=i=>-Math.PI/2+i*2*Math.PI/N;
-  const pt=(i,f)=>[cx+R*f*Math.cos(ang(i)),cy+R*f*Math.sin(ang(i))];
-  const poly=(vals,cls,col,fill)=>`<polygon points="${vals.map((f,i)=>pt(i,Math.min(1,f)).map(x=>x.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${col}" stroke-width="2" ${cls}/>`;
-  const norm=w=>RADAR.map(([,k])=>w[k]/mx[k]);
-  let svg=[.25,.5,.75,1].map(r=>`<polygon points="${RADAR.map((_,i)=>pt(i,r).map(x=>x.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#d5dde5" stroke-width="1"/>`).join('');
-  svg+=RADAR.map((_,i)=>`<line x1="${cx}" y1="${cy}" x2="${pt(i,1)[0].toFixed(1)}" y2="${pt(i,1)[1].toFixed(1)}" stroke="#d5dde5"/>`).join('');
-  svg+=poly(RADAR.map(([,k])=>av[k]/mx[k]),'stroke-dasharray="5 4"','#7a8b99','none');
-  if(vg)svg+=poly(norm(W[vg]),'','#f47230','rgba(244,114,48,.18)');
-  svg+=poly(norm(W[id]),'','#257de0','rgba(37,125,224,.25)');
-  const dots=(w,col,nm)=>norm(w).map((f,i)=>{const [x,y]=pt(i,Math.min(1,f));return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${col}" stroke="#fff" stroke-width="1.5" ${tipAttr(nm+' · '+RADAR[i][0],[[RADAR[i][2](w[RADAR[i][1]]),'Wert'],[Math.round(f*100)+' %','vom Bestwert']])}/>`;}).join('');
-  svg+=dots(W[id],'#257de0',name(id));if(vg)svg+=dots(W[vg],'#f47230',name(vg));
-  svg+=RADAR.map(([l],i)=>{const [x,y]=pt(i,1.17),a=Math.cos(ang(i));return `<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" font-size="11" fill="#44505c" text-anchor="${Math.abs(a)<.2?'middle':a>0?'start':'end'}">${l}</text>`;}).join('');
-  const opts=pool.filter(i=>i!==id).concat(ids.includes(vg)&&!pool.includes(vg)?[vg]:[]).sort((a,b)=>name(a).localeCompare(name(b)));
-  return `<div class="card"><b>Netzdiagramm</b><div class="m">Alle Achsen pro Spiel, 100 % = Bestwert unter den Spielern der Auswahl (mind. 3 Einsätze). Gestrichelt: Durchschnitt.</div>
-    <div class="field"><select id="rvg"><option value="">Kein Vergleich</option>${opts.map(i=>`<option value="${i}" ${i===vg?'selected':''}>Vergleich: ${esc(name(i))}</option>`).join('')}</select></div>
-    <svg viewBox="-45 0 430 300" width="100%" role="img" aria-label="Netzdiagramm">${svg}</svg>
-    <div class="m" style="display:flex;gap:12px;flex-wrap:wrap"><span><i class="rl" style="background:#257de0"></i> ${esc(name(id))}</span>${vg?`<span><i class="rl" style="background:#f47230"></i> ${esc(name(vg))}</span>`:''}<span><i class="rl" style="background:#7a8b99"></i> Ø</span></div>
-    <div style="overflow-x:auto;margin-top:8px"><table><tr><th>Achse</th><th>${esc(name(id))}</th>${vg?`<th>${esc(name(vg))}</th>`:''}<th>Ø</th><th>Best</th></tr>${RADAR.map(([l,k,f])=>`<tr><td>${l}</td><td><b>${f(W[id][k])}</b></td>${vg?`<td>${f(W[vg][k])}</td>`:''}<td>${f(av[k])}</td><td>${f(mx[k])}</td></tr>`).join('')}</table></div>
-    <div class="m" style="margin-top:6px">Einsatzquote = Einsätze / Spiele seiner Mannschaft. Start-, Eingewechselt- und Ausgewechselt-Quote beziehen sich auf seine Einsätze. Bei Gelben Karten ist „mehr“ nicht besser.</div></div>`;
-}
 function profilHtml(id,spiele){
   const s=kaderSpieler(id);
   if(!s)return '<div class="card m">Spieler nicht gefunden.</div>';
@@ -2288,7 +2257,6 @@ function profilHtml(id,spiele){
     ${kpi('Karten',`<span class="kt gelb"></span>${P.gelb} <span class="kt gelb-rot"></span>${P.gr} <span class="kt rot"></span>${P.rot}`)}${kpi('Längste Startelf-Serie',P.serie,' Spiele')}
   </div><div class="m" style="margin-top:6px">Aktuelle Serie in der Startelf: ${P.serieAktuell}. Alle Werte beziehen sich auf die gewählten Filter. „Von“ zählt die Spiele, in denen er im Spieltagskader stand (Startelf oder Bank). Die Serie zählt alle Spiele seiner Mannschaft(en). Scorerpunkte = Tore + Vorlagen.</div></div>`;
   h+=haeufigHtml(id,spiele);
-  h+=radarHtml(id,spiele);
   h+=`<div class="card"><b>Einsatzquote</b><div class="m" style="margin-bottom:8px">Anteil an den ${P.spiele} Spielen, in denen er im Kader stand</div>${segBalken([
     {name:'Startelf',v:P.start,c:C_START},{name:'Eingewechselt',v:P.einw,c:C_EIN,tc:C_TX},{name:'Nicht eingesetzt (Bank)',v:P.bankOhne,c:C_NEU,tc:C_TX}])}</div>`;
   h+=`<div class="card"><b>Spielzeit pro Spiel</b><div class="m">Minuten netto, ältestes Spiel links. Punkte über dem Balken sind Tore. Tippe auf ein Spiel für Details.</div>
@@ -2370,7 +2338,7 @@ const FARB={
   kart:{l:'Kartenart',order:()=>['gelb','gr','rot'],col:k=>({gelb:C_GELB,gr:C_GR,rot:C_ROT})[k],lab:k=>({gelb:'Gelb',gr:'Gelb-Rot',rot:'Rot'})[k]}
 };
 const modeOf=(key,modes)=>{const m=stFarbe[key];return modes.includes(m)&&(m!=='team'||db.teams.length>1)?m:'keine';};
-const farbSel=(key,modes)=>{const ms=modes.filter(m=>m!=='team'||db.teams.length>1);return ms.length?`<div class="field"><select data-farbe="${key}" style="max-width:260px"><option value="keine">Balken einfärben: keine</option>${ms.map(m=>`<option value="${m}" ${modeOf(key,modes)===m?'selected':''}>Einfärben nach ${FARB[m].l}</option>`).join('')}</select></div>`:'';};
+const farbSel=(key,modes)=>{const ms=modes.filter(m=>m!=='team'||db.teams.length>1);return ms.length?`<div class="chips" role="group" aria-label="Balken einfärben"><span class="m">Einfärben:</span>${['keine',...ms].map(m=>`<button class="chip ${modeOf(key,modes)===m?'on':''}" data-farbe="${key}" data-fv="${m}">${m==='keine'?'keine':FARB[m].l}</button>`).join('')}</div>`:'';};
 const addD=(o,d,k,n=1)=>{o.dim=o.dim||{};o.dim[d]=o.dim[d]||{};o.dim[d][k]=(o.dim[d][k]||0)+n;};
 // rows: [{id,name,tot,dim:{team:{},erg:{},art:{},kart:{}},tip}] – gestapelte Balken
 function teamBalken(rows,key,modes,fmt){
@@ -2379,7 +2347,7 @@ function teamBalken(rows,key,modes,fmt){
   const used=new Set();
   const body=rows.map(r=>{const e=mode==='keine'?[]:ent(r);e.forEach(x=>used.add(x[0]));
     return `<div class="br" ${tipAttr(r.name,[...(r.tip||[]),...(e.length>1?e.map(([k,n])=>[f(n),F.lab(k)]):[])])}><span class="bn">${pn(r.id,r.name)}</span><span class="bt kbt">${mode==='keine'?`<i style="width:${r.tot/mx*100}%;background:${C_START};border-radius:0 4px 4px 0"></i>`:e.map(([k,n])=>`<i style="width:${n/mx*100}%;background:${F.col(k)}"></i>`).join('')}</span><span class="bv" style="flex-basis:${String(f(r.tot)).length>3?44:26}px">${f(r.tot)}</span></div>`;}).join('');
-  const leg=mode==='keine'?'':`<div class="m" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${F.order().filter(k=>used.has(k)).map(k=>`<span><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${F.col(k)};vertical-align:-1px"></i> ${esc(F.lab(k))}</span>`).join('')}</div>`;
+  const leg=mode==='keine'?'':`<div class="m leg" data-cyc="${key}" data-modes="${modes.filter(m=>m!=='team'||db.teams.length>1).join(',')}" title="Tippen: andere Einfärbung" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;cursor:pointer">${F.order().filter(k=>used.has(k)).map(k=>`<span><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${F.col(k)};vertical-align:-1px"></i> ${esc(F.lab(k))}</span>`).join('')}<span class="hint">⟳ tippen zum Wechseln</span></div>`;
   return `<div class="bars">${body}</div>${leg}`;
 }
 function spielerBalken(spiele,metrik,titel){
@@ -2724,7 +2692,7 @@ function renderStats(){
   const inhalt=()=>{
     const B=$('#stbody'),{spiele,liste}=berechne();
     $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';if(window.kfSum)kfSum();
-    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};const rv=$('#rvg');if(rv)rv.onchange=()=>{stVergl=rv.value;inhalt();};}
+    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};}
     else if(stTab==='spieler'){
       basisHinweis='';
       if(basisAn()){const R=basisErfasst(),nul=()=>({tore:0,vorlagen:0,netto:0,einsaetze:0,startelf:0,ein:0,aus:0,minuten:0,gelb:0,gelbrot:0,rot:0});
@@ -2754,7 +2722,8 @@ function renderStats(){
     const zo=B.querySelector('#zort');if(zo)zo.onchange=()=>{zOrt=zo.value;inhalt();};
     B.querySelectorAll('[data-srs]').forEach(th=>th.onclick=()=>{const [t,k]=th.dataset.srs.split(':'),c=srSort[t];if(c[0]===k)c[1]=!c[1];else srSort[t]=[k,k==='name'];inhalt();});
     B.querySelectorAll('[data-kz]').forEach(l=>l.onclick=()=>{const r=B.querySelector('#kz'+l.dataset.kz);r.hidden=!r.hidden;});
-    B.querySelectorAll('[data-farbe]').forEach(c=>c.onchange=()=>{stFarbe[c.dataset.farbe]=c.value;inhalt();});
+    B.querySelectorAll('[data-farbe]').forEach(c=>c.onclick=()=>{stFarbe[c.dataset.farbe]=c.dataset.fv;inhalt();});
+    B.querySelectorAll('[data-cyc]').forEach(c=>c.onclick=()=>{const l=['keine',...c.dataset.modes.split(',')],k=c.dataset.cyc,i=l.indexOf(stFarbe[k]);stFarbe[k]=l[(i+1)%l.length];inhalt();});
     B.querySelectorAll('[data-prof]').forEach(l=>l.onclick=()=>{stProfil=l.dataset.prof;inhalt();scrollTo(0,0);});
     B.querySelectorAll('[data-seite]').forEach(b=>b.onclick=()=>{stSeite=b.dataset.seite;inhalt();});
     B.querySelectorAll('[data-gg]').forEach(x=>x.onclick=()=>{openGame=x.dataset.gg;editGame=false;backTo='stats';keepBack=true;show('spiele');});
