@@ -243,7 +243,7 @@ details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;paddi
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v5.0 · 02.01.2027</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v5.1 · 02.01.2027</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2159,13 +2159,18 @@ function chartSpielzeit(P){
   });
   return s+'</svg>';
 }
+let saisonM='einsaetze';
 function chartSaisons(P){
   const S=P.saisons,n=S.length,W=340,H=170,L=30,T=22,B=26,ph=H-T-B,slot=(W-L-8)/Math.max(n,1),bw=Math.min(24,slot-12);
-  const mx=Math.max(4,...S.map(o=>o.start+o.einw)),top=Math.ceil(mx/ (mx>20?10:5))*(mx>20?10:5),y=v=>T+ph-(v/top)*ph;
+  const TO=saisonM==='tore',mx=Math.max(4,...S.map(o=>TO?o.tore:o.start+o.einw)),top=Math.ceil(mx/ (mx>20?10:5))*(mx>20?10:5),y=v=>T+ph-(v/top)*ph;
   let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Einsätze pro Saison">`;
   [0,top/2,top].forEach(v=>{s+=`<line x1="${L}" x2="${W-4}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9ee"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#666">${v}</text>`;});
   S.forEach((o,i)=>{
     const cx=L+slot*i+slot/2,x=cx-bw/2,hs=(o.start/top)*ph,he=(o.einw/top)*ph;
+    if(TO){const h=(o.tore/top)*ph,r=Math.min(4,h/2);
+      if(o.tore)s+=`<path d="M${x},${y(0)} L${x},${y(0)-h+r} Q${x},${y(0)-h} ${x+r},${y(0)-h} L${x+bw-r},${y(0)-h} Q${x+bw},${y(0)-h} ${x+bw},${y(0)-h+r} L${x+bw},${y(0)} Z" fill="${C_START}"/>`;
+      s+=`<text x="${cx}" y="${y(o.tore)-6}" text-anchor="middle" font-size="12" font-weight="600" fill="${C_TX}">${o.tore}</text><text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="#666">${esc(o.saison)}</text>`;
+      s+=`<rect x="${cx-slot/2}" y="${T-14}" width="${slot}" height="${ph+B+10}" fill="transparent" ${tipAttr(o.saison,[[o.tore,'Tore'],[o.start+o.einw+' von '+o.spiele,'Spielen eingesetzt'],[o.vorlagen,'Vorlagen']])}/>`;return;}
     if(o.start)s+=`<path d="M${x},${y(0)} L${x},${y(0)-hs+(o.einw?0:4)} ${o.einw?`L${x+bw},${y(0)-hs}`:`Q${x},${y(0)-hs} ${x+4},${y(0)-hs} L${x+bw-4},${y(0)-hs} Q${x+bw},${y(0)-hs} ${x+bw},${y(0)-hs+4}`} L${x+bw},${y(0)} Z" fill="${C_START}"/>`;
     if(o.einw){const y1=y(0)-hs-2,y0=y1-he+2,r=Math.min(4,he/2);s+=`<path d="M${x},${y1} L${x},${y0+r} Q${x},${y0} ${x+r},${y0} L${x+bw-r},${y0} Q${x+bw},${y0} ${x+bw},${y0+r} L${x+bw},${y1} Z" fill="${C_EIN}"/>`;}
     s+=`<text x="${cx}" y="${y(o.start+o.einw)-6}" text-anchor="middle" font-size="12" font-weight="600" fill="${C_TX}">${o.start+o.einw}</text>`;
@@ -2265,8 +2270,8 @@ function profilHtml(id,spiele){
   h+=`<div class="card"><b>Spielzeit pro Spiel</b><div class="m">Minuten netto, ältestes Spiel links. Punkte über dem Balken sind Tore. Tippe auf ein Spiel für Details.</div>
     <div class="sv">${chartSpielzeit(P)}</div>
     <div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span><span><i style="background:${C_NEU}"></i>Nicht eingesetzt (Bank)</span><span><i class="pt"></i>Tor</span></div></div>`;
-  h+=`<div class="card"><b>Saisons</b><div class="m">Einsätze pro Saison</div>${chartSaisons(P)}
-    <div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span></div>
+  h+=`<div class="card"><b>Saisons</b><div class="chips"><button class="chip ${saisonM==='einsaetze'?'on':''}" data-sm="einsaetze">Einsätze</button><button class="chip ${saisonM==='tore'?'on':''}" data-sm="tore">Tore</button></div><div class="m">${saisonM==='tore'?'Tore pro Saison':'Einsätze pro Saison'}</div>${chartSaisons(P)}
+    ${saisonM==='tore'?'':`<div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span></div>`}
     <div style="overflow-x:auto;margin-top:8px"><table><tr><th>Saison</th><th>Spiele</th><th>Eins.</th><th>Start</th><th>Min netto</th><th>Tore</th><th>Vorl.</th><th>Karten</th></tr>
     ${P.saisons.map(o=>`<tr><td>${esc(o.saison)}</td><td>${o.spiele}</td><td>${o.start+o.einw}</td><td>${o.start}</td><td>${o.netto}</td><td>${o.tore}</td><td>${o.vorlagen}</td><td>${o.karten}</td></tr>`).join('')}</table></div></div>`;
   const ta=Object.entries(P.torarten),gr=Object.entries(P.gruende);
@@ -2718,7 +2723,7 @@ function renderStats(){
   const inhalt=()=>{
     const B=$('#stbody'),{spiele,liste}=berechne();
     $('#scount').textContent=spiele.length+' Spiele in dieser Auswahl';if(window.kfSum)kfSum();
-    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};}
+    if(stProfil){B.innerHTML=profilHtml(stProfil,spiele);const pb=$('#pback');if(pb)pb.onclick=()=>{stProfil=null;inhalt();};B.querySelectorAll('[data-sm]').forEach(c=>c.onclick=()=>{saisonM=c.dataset.sm;inhalt();});}
     else if(stTab==='spieler'){
       basisHinweis='';
       if(basisAn()){const R=basisErfasst(),nul=()=>({tore:0,vorlagen:0,netto:0,einsaetze:0,startelf:0,ein:0,aus:0,minuten:0,gelb:0,gelbrot:0,rot:0});
