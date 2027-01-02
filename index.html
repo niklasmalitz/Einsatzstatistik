@@ -235,12 +235,14 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .chip{flex:none;border:1px solid var(--line,#c9d6e6);background:#fff;color:inherit;border-radius:16px;padding:4px 11px;font-size:13px}
 .chip.on{background:#257de0;border-color:#257de0;color:#fff}
 .leg .hint{margin-left:auto;opacity:.7}
+.bt2{border-collapse:collapse;font-size:12px;width:100%;margin-top:6px}.bt2 th,.bt2 td{padding:3px 6px;border-bottom:1px solid #e3eaf3;text-align:right;white-space:nowrap}.bt2 th:first-child,.bt2 td:first-child{text-align:left}.bt2 tr.ohne td:first-child{font-style:italic;color:#667}.bt2 tr.sum td{font-weight:700;border-top:2px solid #c9d6e6}
+.bor>summary{cursor:pointer;padding:5px 0;list-style:none;font-size:14px}.bor>summary::-webkit-details-marker{display:none}.bor>summary::before{content:'▸ ';color:#667}.bor[open]>summary::before{content:'▾ '}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.8 · 02.01.2027</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v4.9 · 02.01.2027</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2601,14 +2603,26 @@ function basisZeile(s,R){
   return `<span class="kr-bs">Basis ${i.e} Eins. · ${i.t} Tore | bis ${esc(basisStand())} erfasst ${i.re} · ${i.rt} | wirksam ${i.we} · ${i.wt}${i.we===0&&i.wt===0?' · ✓ Basis nicht nötig':''}</span>`;
 }
 const bsSplit=n=>{const w=String(n).trim().split(/\s+/),P=['du','van','von','de','der','den','zu','la','le','ten','ter'];let k=w.length-1;while(k>1&&P.includes(w[k-1].toLowerCase()))k--;if(w.length<2)return ['',n];return [w.slice(0,k).join(' '),w.slice(k).join(' ')];};
+function basisTabelle(){
+  const R=basisErfasst(),Z=[];
+  db.spieler.forEach(sp=>{if(sp.basis)Z.push({n:nm2(sp),i:basisInfo(sp.basis,R[sp.id]),p:1});});
+  ((db.basis&&db.basis.ohne)||[]).forEach(o=>Z.push({n:o.name,i:basisInfo(o.basis,null),p:0}));
+  if(!Z.length)return '';
+  Z.sort((a,b)=>b.i.e-a.i.e||a.n.localeCompare(b.n));
+  const sum=k=>Z.reduce((x,z)=>x+z.i[k],0);
+  return `<details class="field" id="bsTab"><summary><b>Basisdaten als Tabelle</b> <span class="m">${Z.length} Spieler</span></summary><div style="overflow:auto;max-height:65vh"><table class="bt2"><tr><th>Spieler</th><th>Eins.</th><th>Tore</th><th title="erfasst bis Stand">erf.</th><th title="wirksam = Basis minus erfasst">wirks.</th></tr>
+    ${Z.map(z=>`<tr class="${z.p?'':'ohne'}"><td>${esc(z.n)}${z.i.we===0&&z.i.wt===0?' ✓':''}</td><td>${z.i.e}</td><td>${z.i.t}</td><td>${z.i.re}/${z.i.rt}</td><td>${z.i.we}/${z.i.wt}</td></tr>`).join('')}
+    <tr class="sum"><td>Summe</td><td>${sum('e')}</td><td>${sum('t')}</td><td>${sum('re')}/${sum('rt')}</td><td>${sum('we')}/${sum('wt')}</td></tr></table></div>
+    <div class="m">Kursiv = ohne Kaderprofil · erf. = bis Stand Ende ${esc(basisStand())} in der App erfasste Einsätze/Tore · wirks. = Basis minus erfasst · ✓ = Basis nicht nötig</div></details>`;
+}
 function basisOhneHtml(){
   const L=((db.basis&&db.basis.ohne)||[]).map(o=>({o,i:basisInfo(o.basis,null)})).sort((a,b)=>b.i.e-a.i.e||a.o.name.localeCompare(b.o.name));
   if(!L.length)return '';
   return `<details class="card" id="bsOhne"><summary><b>Spieler ohne Kaderprofil</b> <span class="m">${L.length} aus den Basisdaten</span></summary>
-    <div class="m field">Nur Basisdaten (Einsätze und Tore). Mit „ins Kader“ wird ein Profil angelegt, die Basisdaten wandern mit. Die Passnummer bleibt leer.</div>
-    ${L.map(({o,i})=>{const [v,n]=bsSplit(o.name);return `<div class="bor" data-bo="${esc(o.id)}"><div><b>${esc(o.name)}</b> <span class="m">${i.e} Eins. · ${i.t} Tore</span></div>
+    <div class="m field">Nur Basisdaten (E = Einsätze, T = Tore). Name antippen, Geburtsdatum eintragen, „ins Kader“: das Profil wird angelegt, die Basisdaten wandern mit, die Passnummer bleibt leer.</div>
+    ${L.map(({o,i})=>{const [v,n]=bsSplit(o.name);return `<details class="bor" data-bo="${esc(o.id)}"><summary>${esc(o.name)} <span class="m">· ${i.e} E · ${i.t} T</span></summary>
       <div class="row field"><input data-bvn value="${esc(v)}" placeholder="Vorname"><input data-bnn value="${esc(n)}" placeholder="Nachname"></div>
-      <div class="row field"><input type="date" data-bgb title="Geburtsdatum"><button class="b s" data-bok>＋ ins Kader</button></div></div>`;}).join('')}</details>`;
+      <div class="row field"><input type="date" data-bgb title="Geburtsdatum"><button class="b s" data-bok>＋ ins Kader</button></div></details>`;}).join('')}</details>`;
 }
 function basisOhneBinden(a,fertig){
   a.querySelectorAll('[data-bo]').forEach(r=>{const ok=r.querySelector('[data-bok]');ok.onclick=()=>{
@@ -2636,6 +2650,7 @@ function basisDaten(){
     <div class="m field">Einsätze und Tore aus der Zeit vor der Erfassung in der App (CSV-Dateien „Spiele“ und „Tore“, Pflichtspiele = Punkt- plus Pokalspiele). Die Daten gehören zum Spieler. Erfasste Spiele bis einschließlich dem Stand werden aus den Basisdaten herausgerechnet, spätere Spiele zählen zusätzlich.</div>
     <label class="field" style="display:block"><input type="checkbox" id="bsAn" ${b.an?'checked':''}> Basisdaten in der Statistik berücksichtigen</label>
     <div class="m field">${nS||nO?`Vorhanden: ${nS} Spieler zugeordnet, ${nO} ohne Kaderprofil (nur in der Statistik-Tabelle sichtbar).`:'Noch keine Basisdaten importiert.'}</div>
+    ${basisTabelle()}
     <div class="row field"><span class="m" style="align-self:center">Stand Ende Saison</span><input id="bsStand" value="${esc(basisStand())}" style="width:90px"></div>
     <div class="m field">CSV-Dateien wählen (beide zusammen markieren; Dateiname mit „Spiele“ bzw. „Tore“):</div>
     <input class="field" type="file" id="bsFile" accept=".csv,.CSV,text/csv,text/plain" multiple><div id="bsVor"></div></div>`;
