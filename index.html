@@ -238,12 +238,17 @@ tr.rzd.win td{background:#e7f5ea}tr.rzd.loss td{background:#fbebea}tr.rzd.draw t
 .bt2{border-collapse:collapse;font-size:12px;width:100%;margin-top:6px}.bt2 th,.bt2 td{padding:3px 6px;border-bottom:1px solid #e3eaf3;text-align:right;white-space:nowrap}.bt2 th:first-child,.bt2 td:first-child{text-align:left}.bt2 tr.ohne td:first-child{font-style:italic;color:#667}.bt2 tr.sum td{font-weight:700;border-top:2px solid #c9d6e6}
 .bor>summary{cursor:pointer;padding:5px 0;list-style:none;font-size:14px}.bor>summary::-webkit-details-marker{display:none}.bor>summary::before{content:'▸ ';color:#667}.bor[open]>summary::before{content:'▾ '}
 .bor{padding:0!important}.bor>summary{padding:3px 0!important;font-size:13.5px}
+
+.ms>summary{padding:6px 9px!important;font-size:13px!important;border-radius:9px!important}
+.msbox label{padding:5px 0!important;font-size:14px!important;gap:8px!important}
+.msbox input{transform:scale(.9)}
+.msbox{min-width:170px!important}
 details .card{box-shadow:none;border-radius:0;border-top:1px solid #eef2f5;padding:8px 0;margin:0}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v5.1 · 02.01.2027</span></header>
+<header><h1 id="titel">Einsatzstatistik</h1><button class="b s" id="undo" hidden onclick="undo()">↩ Rückgängig</button><span class="ver" id="ver">v5.2 · 02.01.2027</span></header>
 <div id="sich" hidden></div>
 <main id="app"></main>
 <nav>
@@ -2066,15 +2071,18 @@ function berechne(){
   return {spiele,liste:Object.values(st)};
 }
 
+const MSN='__keine__';
 function msBox(id,alle,opts,sel){
-  const txt=sel.length===0?alle:(sel.length<=2?sel.map(v=>(opts.find(o=>o[0]===v)||[v,v])[1]).join(', '):sel.length+' ausgewählt');
+  const keine=sel.includes(MSN),alleOn=sel.length===0,on=v=>alleOn||(!keine&&sel.includes(v));
+  const txt=alleOn?alle:keine?'keine':(opts.length-sel.length<=1&&opts.length>2?'ohne '+opts.filter(o=>!sel.includes(o[0])).map(o=>o[1]).join(', '):(sel.length<=2?sel.map(v=>(opts.find(o=>o[0]===v)||[v,v])[1]).join(', '):sel.length+' ausgewählt'));
   return `<details class="ms" id="ms_${id}"><summary><span class="mst">${esc(txt)}</span></summary><div class="msbox">`+
-    opts.map(([v,l])=>`<label><input type="checkbox" data-ms="${id}" value="${esc(v)}" ${sel.includes(v)?'checked':''}>${esc(l)}</label>`).join('')+
-    (sel.length?`<button class="b s" data-msclr="${id}" style="width:100%;margin:6px 0 4px">Auswahl aufheben</button>`:'')+`</div></details>`;
+    opts.map(([v,l])=>`<label><input type="checkbox" data-ms="${id}" value="${esc(v)}" ${on(v)?'checked':''}>${esc(l)}</label>`).join('')+
+    (alleOn?'':`<button class="b s" data-msclr="${id}" style="width:100%;margin:6px 0 4px">Alle auswählen</button>`)+`</div></details>`;
 }
 
 // ================= Auswertungen =================
 let stTab='spieler',stProfil=null,fTorart=[],stSeite='eigen';
+fKat=KATEGORIEN.filter(k=>k!=='Testspiel');
 const C_START='#257de0',C_EIN='#f47230',C_NEU='#c9d3dc',C_TX='#191919';
 const dez=(x,n=1)=>(+x).toFixed(n).replace('.',',');
 const nm2=s=>`${s.nachname}, ${s.vorname}`;
@@ -2159,18 +2167,18 @@ function chartSpielzeit(P){
   });
   return s+'</svg>';
 }
-let saisonM='einsaetze';
+let saisonM='einsaetze';const SML={tore:'Tore',vorlagen:'Vorlagen',karten:'Karten'};
 function chartSaisons(P){
   const S=P.saisons,n=S.length,W=340,H=170,L=30,T=22,B=26,ph=H-T-B,slot=(W-L-8)/Math.max(n,1),bw=Math.min(24,slot-12);
-  const TO=saisonM==='tore',mx=Math.max(4,...S.map(o=>TO?o.tore:o.start+o.einw)),top=Math.ceil(mx/ (mx>20?10:5))*(mx>20?10:5),y=v=>T+ph-(v/top)*ph;
+  const TO=saisonM!=='einsaetze',mx=Math.max(4,...S.map(o=>TO?o[saisonM]:o.start+o.einw)),top=Math.ceil(mx/ (mx>20?10:5))*(mx>20?10:5),y=v=>T+ph-(v/top)*ph;
   let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Einsätze pro Saison">`;
   [0,top/2,top].forEach(v=>{s+=`<line x1="${L}" x2="${W-4}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9ee"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="#666">${v}</text>`;});
   S.forEach((o,i)=>{
     const cx=L+slot*i+slot/2,x=cx-bw/2,hs=(o.start/top)*ph,he=(o.einw/top)*ph;
-    if(TO){const h=(o.tore/top)*ph,r=Math.min(4,h/2);
-      if(o.tore)s+=`<path d="M${x},${y(0)} L${x},${y(0)-h+r} Q${x},${y(0)-h} ${x+r},${y(0)-h} L${x+bw-r},${y(0)-h} Q${x+bw},${y(0)-h} ${x+bw},${y(0)-h+r} L${x+bw},${y(0)} Z" fill="${C_START}"/>`;
-      s+=`<text x="${cx}" y="${y(o.tore)-6}" text-anchor="middle" font-size="12" font-weight="600" fill="${C_TX}">${o.tore}</text><text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="#666">${esc(o.saison)}</text>`;
-      s+=`<rect x="${cx-slot/2}" y="${T-14}" width="${slot}" height="${ph+B+10}" fill="transparent" ${tipAttr(o.saison,[[o.tore,'Tore'],[o.start+o.einw+' von '+o.spiele,'Spielen eingesetzt'],[o.vorlagen,'Vorlagen']])}/>`;return;}
+    if(TO){const wv=o[saisonM],h=(wv/top)*ph,r=Math.min(4,h/2);
+      if(wv)s+=`<path d="M${x},${y(0)} L${x},${y(0)-h+r} Q${x},${y(0)-h} ${x+r},${y(0)-h} L${x+bw-r},${y(0)-h} Q${x+bw},${y(0)-h} ${x+bw},${y(0)-h+r} L${x+bw},${y(0)} Z" fill="${saisonM==='karten'?'#e8b800':C_START}"/>`;
+      s+=`<text x="${cx}" y="${y(wv)-6}" text-anchor="middle" font-size="12" font-weight="600" fill="${C_TX}">${wv}</text><text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="#666">${esc(o.saison)}</text>`;
+      s+=`<rect x="${cx-slot/2}" y="${T-14}" width="${slot}" height="${ph+B+10}" fill="transparent" ${tipAttr(o.saison,[[o[saisonM],SML[saisonM]],[o.start+o.einw+' von '+o.spiele,'Spielen eingesetzt'],...['tore','vorlagen','karten'].filter(k=>k!==saisonM).map(k=>[o[k],SML[k]])])}/>`;return;}
     if(o.start)s+=`<path d="M${x},${y(0)} L${x},${y(0)-hs+(o.einw?0:4)} ${o.einw?`L${x+bw},${y(0)-hs}`:`Q${x},${y(0)-hs} ${x+4},${y(0)-hs} L${x+bw-4},${y(0)-hs} Q${x+bw},${y(0)-hs} ${x+bw},${y(0)-hs+4}`} L${x+bw},${y(0)} Z" fill="${C_START}"/>`;
     if(o.einw){const y1=y(0)-hs-2,y0=y1-he+2,r=Math.min(4,he/2);s+=`<path d="M${x},${y1} L${x},${y0+r} Q${x},${y0} ${x+r},${y0} L${x+bw-r},${y0} Q${x+bw},${y0} ${x+bw},${y0+r} L${x+bw},${y1} Z" fill="${C_EIN}"/>`;}
     s+=`<text x="${cx}" y="${y(o.start+o.einw)-6}" text-anchor="middle" font-size="12" font-weight="600" fill="${C_TX}">${o.start+o.einw}</text>`;
@@ -2270,8 +2278,8 @@ function profilHtml(id,spiele){
   h+=`<div class="card"><b>Spielzeit pro Spiel</b><div class="m">Minuten netto, ältestes Spiel links. Punkte über dem Balken sind Tore. Tippe auf ein Spiel für Details.</div>
     <div class="sv">${chartSpielzeit(P)}</div>
     <div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span><span><i style="background:${C_NEU}"></i>Nicht eingesetzt (Bank)</span><span><i class="pt"></i>Tor</span></div></div>`;
-  h+=`<div class="card"><b>Saisons</b><div class="chips"><button class="chip ${saisonM==='einsaetze'?'on':''}" data-sm="einsaetze">Einsätze</button><button class="chip ${saisonM==='tore'?'on':''}" data-sm="tore">Tore</button></div><div class="m">${saisonM==='tore'?'Tore pro Saison':'Einsätze pro Saison'}</div>${chartSaisons(P)}
-    ${saisonM==='tore'?'':`<div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span></div>`}
+  h+=`<div class="card"><b>Saisons</b><div class="chips">${[['einsaetze','Einsätze'],['tore','Tore'],['vorlagen','Vorlagen'],['karten','Karten']].map(([k,l])=>`<button class="chip ${saisonM===k?'on':''}" data-sm="${k}">${l}</button>`).join('')}</div><div class="m">${saisonM==='einsaetze'?'Einsätze':SML[saisonM]} pro Saison</div>${chartSaisons(P)}
+    ${saisonM!=='einsaetze'?'':`<div class="leg"><span><i style="background:${C_START}"></i>Startelf</span><span><i style="background:${C_EIN}"></i>Eingewechselt</span></div>`}
     <div style="overflow-x:auto;margin-top:8px"><table><tr><th>Saison</th><th>Spiele</th><th>Eins.</th><th>Start</th><th>Min netto</th><th>Tore</th><th>Vorl.</th><th>Karten</th></tr>
     ${P.saisons.map(o=>`<tr><td>${esc(o.saison)}</td><td>${o.spiele}</td><td>${o.start+o.einw}</td><td>${o.start}</td><td>${o.netto}</td><td>${o.tore}</td><td>${o.vorlagen}</td><td>${o.karten}</td></tr>`).join('')}</table></div></div>`;
   const ta=Object.entries(P.torarten),gr=Object.entries(P.gruende);
@@ -2700,7 +2708,7 @@ function basisDaten(){
 }
 function renderStats(){
   const a=$('#app'),saisons=[...new Set(db.spiele.map(spielSaison))].sort().reverse();
-  fSaison=fSaison.filter(x=>saisons.includes(x));fTeam=fTeam.filter(x=>db.teams.some(t=>t.id===x));
+  fSaison=fSaison.filter(x=>x===MSN||saisons.includes(x));fTeam=fTeam.filter(x=>x===MSN||db.teams.some(t=>t.id===x));
   const defs={
     fs:{alle:'Alle Saisons',opts:()=>saisons.map(s=>[s,s]),get:()=>fSaison,set:v=>fSaison=v},
     fk:{alle:'Alle Kategorien',opts:()=>KATEGORIEN.map(k=>[k,k]),get:()=>fKat,set:v=>fKat=v},
@@ -2717,7 +2725,7 @@ function renderStats(){
     const offen=w.querySelector('details')?.open;
     w.innerHTML=msBox(k,d.alle,d.opts(),d.get());
     const det=w.querySelector('details');if(offen)det.open=true;
-    w.querySelectorAll('[data-ms]').forEach(c=>c.onchange=()=>{d.set([...w.querySelectorAll('[data-ms]:checked')].map(x=>x.value));filter(k);inhalt();});
+    w.querySelectorAll('[data-ms]').forEach(c=>c.onchange=()=>{const l=[...w.querySelectorAll('[data-ms]:checked')].map(x=>x.value),n=w.querySelectorAll('[data-ms]').length;d.set(l.length===n?[]:l.length?l:[MSN]);filter(k);inhalt();});
     const clr=w.querySelector('[data-msclr]');if(clr)clr.onclick=()=>{d.set([]);filter(k);inhalt();};
   };
   const inhalt=()=>{
@@ -2814,7 +2822,8 @@ function kompakt(){
   card.classList.add('fpanel');card.hidden=!fOpen;
   const upd=()=>{
     let parts;
-    if(card.querySelector('#w_fs'))parts=[fSaison.join(', '),fKat.join(', '),fTeam.map(teamName).join(', ')].filter(Boolean);
+    if(card.querySelector('#w_fs')){const fz=(arr,opts,lab)=>{if(!arr.length)return '';if(arr.includes(MSN))return 'keine';const fehl=opts.filter(o=>!arr.includes(o));return fehl.length===1&&opts.length>2?'ohne '+lab(fehl[0]):arr.map(lab).join(', ');};
+      const sa=[...new Set(db.spiele.map(spielSaison))];parts=[fz(fSaison,sa,x=>x),fz(fKat,KATEGORIEN,x=>x==='Testspiel'?'Testspiele':x),fz(fTeam,db.teams.map(t=>t.id),teamName)].filter(Boolean);}
     else parts=[...card.querySelectorAll('select')].map(x=>x.selectedOptions[0]?x.selectedOptions[0].textContent:'').filter(t=>t&&!/^Alle /.test(t));
     const cnt=(card.querySelector('#scount')||[...card.querySelectorAll('.m')].find(x=>/Spiele/.test(x.textContent))||{}).textContent||'';
     sum.innerHTML=`<span>🔽 Filter: <b>${parts.length?esc(parts.join(' · ')):'alle Spiele'}</b></span><span class="m">${esc(cnt.replace(' in dieser Auswahl',''))} ${fOpen?'▴':'▾'}</span>`;
@@ -2854,7 +2863,7 @@ new MutationObserver(()=>{if(obsPend)return;obsPend=true;requestAnimationFrame((
   const s=sigNow();if(s!==curSig){curSig=s;window.scrollTo(0,scrollPos[s]||0);}
 });}).observe(document.getElementById('app'),{childList:true,subtree:true});
 hist.length=0;lastStr=JSON.stringify(db);speicherArt=window.__IDBREC?'IndexedDB':'wird geprüft';
-show('spiele');window.__READY=true;
+show('stats');window.__READY=true;
 </script>
 </body>
 </html>
